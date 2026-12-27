@@ -1,0 +1,192 @@
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+import apk_integrity
+import release_policy
+
+ROOT = release_policy.ROOT
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+
+
+class ReleasePolicyTests(unittest.TestCase):
+    def test_versions_and_channels(self):
+        for tag in ("v0.10-beta", "v0.10-beta.1", "v0.10.1-beta", "v0.1.0-preview.1"):
+            release = release_policy.classify(tag)
+            self.assertTrue(release.prerelease)
+            self.assertEqual(release.branch, "dev")
+            self.assertEqual(release.environment, "converter-beta")
+            self.assertEqual(release.version, tag[1:])
+        for tag in ("v0.10", "v0.10.1", "v2.0.0"):
+            release = release_policy.classify(tag)
+            self.assertFalse(release.prerelease)
+            self.assertEqual(release.branch, "main")
+            self.assertEqual(release.environment, "converter-release")
+
+    def test_unsupported_tags_cannot_release(self):
+        for tag in ("main", "0.10-beta", "v0", "v0.010-beta", "v0.10.01", "v0.10-beta.0",
+                    "v0.10-preview", "v0.10-rc.1", "v0.10-beta;echo", "v0.10-beta\n"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release_policy.classify(tag)
+
+    def test_project_version_exact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "build.gradle.kts"
+            p.write_text('versionName = "0.10-beta"\nversionCode = 2')
+            self.assertEqual(release_policy.project_version(p), ("0.10-beta", 2))
+            for source in ('versionName = "0.10-beta"\nversionCode = 0',
+                           'versionName = "x"\nversionName = "y"\nversionCode = 1',
+                           'versionName = "0.10-beta"\nversionCode = 2147483647'):
+                p.write_text(source)
+                with self.assertRaises(ValueError):
+                    release_policy.project_version(p)
+
+    def test_tag_reachability_and_version_checked_with_real_git(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(release_policy, "ROOT", Path(temp)):
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=temp, stderr=subprocess.DEVNULL,
+                                               text=True).strip()
+            git("init", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("commit", "--allow-empty", "-m", "main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("branch", "dev")
+            git("checkout", "dev")
+            git("commit", "--allow-empty", "-m", "dev")
+            sha = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/dev", "HEAD")
+            git("tag", "-a", "v0.10-beta", "-m", "beta fixture")
+            tag_sha = git("rev-parse", "refs/tags/v0.10-beta")
+            git("tag", "v0.10")
+            with patch.object(release_policy, "project_version", return_value=("0.10-beta", 2)):
+                self.assertEqual(release_policy.verify_tag("v0.10-beta", sha).branch, "dev")
+                self.assertNotEqual(tag_sha, sha)
+                self.assertEqual(release_policy.verify_tag("v0.10-beta", tag_sha).branch, "dev")
+                with self.assertRaises(ValueError):
+                    release_policy.verify_tag("v0.10", sha)
+                with self.assertRaises(ValueError):
+                    release_policy.verify_tag("v0.10-beta", "0" * 40)
+            with patch.object(release_policy, "project_version", return_value=("0.10", 2)):
+                with self.assertRaises(ValueError):
+                    release_policy.verify_tag("v0.10", sha)  # dev-only commit cannot release stable.
+
+
+class ApkIntegrityTests(unittest.TestCase):
+    def test_real_apksigner_formats(self):
+        a = "a1" * 32
+        b = "b2" * 32
+        self.assertEqual(apk_integrity.signer_digests(f"Signer #1 certificate SHA-256 digest: {a}\n"), {a})
+        self.assertEqual(apk_integrity.signer_digests(f"V3.0 Signer: certificate SHA-256 digest: {a}\n"), {a})
+        self.assertEqual(apk_integrity.signer_digests(
+            f"V3.0 Signer #1 certificate SHA-256 digest: {a}\n"
+            f"Signer #2 certificate SHA-256 digest: {b}\n"), {a, b})
+        self.assertEqual(apk_integrity.normalize_digest(":".join(["A1"] * 32)), a)
+        for digest in ("", "garbage", "ab" * 31, "ab"*33):
+            with self.assertRaises(ValueError):
+                apk_integrity.normalize_digest(digest)
+
+    def fixture(self, path, missing=None, changed=None, extra=False):
+        with ZipFile(path, "w") as zip_file:
+            for abi in apk_integrity.ABIS:
+                if abi == missing:
+                    continue
+                source = ROOT / "app/src/main/jniLibs" / abi / apk_integrity.LIB
+                data = source.read_bytes()
+                if abi == changed:
+                    data = data[:-1] + bytes([data[-1] ^ 1])
+                zip_file.writestr(f"lib/{abi}/{apk_integrity.LIB}", data)
+            if extra:
+                zip_file.writestr(f"lib/x86/{apk_integrity.LIB}", b"invalid")
+
+    def test_packaged_native_abi_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "fixture.apk"
+            self.fixture(p)
+            with ZipFile(p) as archive:
+                apk_integrity.verify_native(archive)
+            for args in ({"missing": "arm64-v8a"}, {"changed": "x86_64"}, {"extra": True}):
+                with self.subTest(args=args):
+                    self.fixture(p, **args)
+                    with ZipFile(p) as archive, self.assertRaises(ValueError):
+                        apk_integrity.verify_native(archive)
+
+
+class RepositoryPolicyTests(unittest.TestCase):
+    def test_local_only_and_private_service(self):
+        manifest = ElementTree.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+        declared = {p.get(ANDROID + "name") for p in manifest.findall("uses-permission")}
+        self.assertEqual(declared, apk_integrity.REQUIRED_PERMISSIONS)
+        self.assertFalse(declared & apk_integrity.DENIED_PERMISSIONS)
+        application = manifest.find("application")
+        self.assertEqual(application.get(ANDROID + "allowBackup"), "false")
+        for component in list(application):
+            if component.tag in ("service", "provider", "receiver"):
+                self.assertEqual(component.get(ANDROID + "exported"), "false",
+                                 f"{component.get(ANDROID + 'name')} must not be public")
+        service = next((s for s in application.findall("service") if s.get(ANDROID + "name") == ".ConversionService"), None)
+        self.assertIsNotNone(service, "Foreground conversion service must exist")
+        self.assertEqual(service.get(ANDROID + "exported"), "false")
+        self.assertEqual(set(service.get(ANDROID + "foregroundServiceType").split("|")), {"dataSync", "mediaProcessing"})
+        self.assertTrue(any((a.get(ANDROID + "name") in (".MainActivity",
+                          "app.wavefold.converter.MainActivity") and a.get(ANDROID + "exported") == "true")
+                            for a in application.findall("activity")))
+
+    def test_conversion_runs_in_service_not_activity_scope(self):
+        source = ROOT / "app/src/main/java/app/wavefold/converter"
+        service = (source / "ConversionService.kt").read_text()
+        activity = (source / "MainActivity.kt").read_text()
+        view_model = (source / "ConverterViewModel.kt").read_text()
+        self.assertIn("startForeground(", service)
+        self.assertIn("stopForeground(", service)
+        self.assertIn("LocalAudioConverter.convert(", service)
+        self.assertIn("app.startForegroundService(", view_model)
+        self.assertNotIn("LocalAudioConverter.convert(", view_model)
+        self.assertNotIn("LocalAudioConverter.convert(", activity)
+
+    def test_exact_permissions_in_packaged_apk(self):
+        required = apk_integrity.REQUIRED_PERMISSIONS
+        apk_integrity.verify_permissions(required)
+        apk_integrity.verify_permissions(required | apk_integrity.ALLOWED_ADDITIONAL_PERMISSIONS)
+        for invalid in (set(), required | {"android.permission.INTERNET"},
+                        required | {"android.permission.ACCESS_NETWORK_STATE"},
+                        required - {"android.permission.WAKE_LOCK"}):
+            with self.assertRaises(ValueError):
+                apk_integrity.verify_permissions(invalid)
+
+    def test_workflow_pull_requests_cannot_sign_or_publish(self):
+        workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()
+        jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n((?:(?!^  [a-z]+:\n).)*)", workflow.split("jobs:\n")[1]))
+        self.assertEqual(set(jobs), {"resources", "android", "codec", "tag", "sign", "publish"})
+        triggers = workflow.split("jobs:\n")[0]
+        self.assertIn("pull_request:\n    branches: [main, dev]", triggers)
+        self.assertIn("permissions:\n  contents: read", triggers)
+        for name in ("tag", "sign", "publish"):
+            self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')", jobs[name])
+        self.assertIn("needs: [resources, android, codec, tag]", jobs["sign"])
+        self.assertIn("needs: [resources, android, codec, tag, sign]", jobs["publish"])
+        self.assertIn("environment: ${{ needs.tag.outputs.environment }}", jobs["sign"])
+        self.assertIn("contents: write", jobs["publish"])
+        self.assertNotIn("contents: write", "".join(jobs[x] for x in jobs if x != "publish"))
+        self.assertNotIn("secrets.", "".join(jobs[x] for x in jobs if x != "sign"))
+        self.assertIn("testDebugUnitTest", jobs["android"])
+        self.assertIn("testReleaseUnitTest", jobs["android"])
+        self.assertIn("lintRelease", jobs["android"])
+        self.assertIn("apk_integrity.py", jobs["android"])
+        self.assertIn("test_signing.sh", jobs["android"])
+
+    def test_dependabot_checks_both_supported_ecosystems(self):
+        config = (ROOT / ".github/dependabot.yml").read_text()
+        self.assertEqual(set(re.findall(r"package-ecosystem: (\S+)", config)), {"gradle", "github-actions"})
+        self.assertEqual(config.count("target-branch: dev"), 2)
+        self.assertEqual(config.count("interval: weekly"), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Konvertierungswarteschlange</string>
+    <string name="queue_destination_error">Wähle einen zugänglichen Ordner auf diesem Gerät.</string>
+    <string name="queue_background_info">Du kannst die App verlassen; die Konvertierung läuft im Hintergrund weiter.</string>
+    <string name="queue_converted">Konvertiert</string>
+    <string name="queue_not_converted">Nicht konvertiert</string>
+    <string name="queue_waiting">Wartet</string>
+    <string name="queue_saved">Gespeichert</string>
+    <string name="queue_stopped">Gestoppt</string>
+    <string name="queue_unknown_artist">Unbekannter Künstler</string>
+</resources>

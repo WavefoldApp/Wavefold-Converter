@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Conversion queue</string>
+    <string name="queue_destination_error">Choose an accessible folder on this device.</string>
+    <string name="queue_background_info">You can leave the app; conversion continues in the background.</string>
+    <string name="queue_converted">Converted</string>
+    <string name="queue_not_converted">Not converted</string>
+    <string name="queue_waiting">Waiting</string>
+    <string name="queue_saved">Saved</string>
+    <string name="queue_stopped">Stopped</string>
+    <string name="queue_unknown_artist">Unknown artist</string>
+</resources>

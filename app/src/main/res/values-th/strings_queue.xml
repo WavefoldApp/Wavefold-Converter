@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">คิวการแปลง</string>
+    <string name="queue_destination_error">เลือกโฟลเดอร์ที่เข้าถึงได้บนอุปกรณ์นี้</string>
+    <string name="queue_background_info">คุณออกจากแอปได้ การแปลงจะดำเนินต่อในเบื้องหลัง</string>
+    <string name="queue_converted">แปลงแล้ว</string>
+    <string name="queue_not_converted">ไม่ได้แปลง</string>
+    <string name="queue_waiting">กำลังรอ</string>
+    <string name="queue_saved">บันทึกแล้ว</string>
+    <string name="queue_stopped">หยุดแล้ว</string>
+    <string name="queue_unknown_artist">ไม่ทราบศิลปิน</string>
+</resources>

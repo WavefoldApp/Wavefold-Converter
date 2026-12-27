@@ -16,10 +16,10 @@ The converter's release archives are pinned and verified before building. No cop
 
 ## Behavior
 
-* Local MP3/FLAC input only. A song or an entire local album, EP or single can be converted from its actions menu. Mixed collections skip tracks already in the target format and report unsupported inputs.
+* Local MP3/FLAC input only. Select one or several audio files with the Android document picker. Mixed batches skip tracks already in the target format and report unsupported inputs.
 * MP3 uses LAME at the highest appropriate standard bitrate (up to 320 kbps; 160 kbps for lower MPEG-2 sampling rates). MP3 is lossy; multichannel FLAC is refused rather than silently downmixed.
-* MP3 to FLAC stores the decoded audio in 24-bit FLAC without another lossy compression pass. It does not restore information lost in the original MP3. No artificial sample-rate increase is requested.
+* MP3 to FLAC stores the decoded audio in 24-bit FLAC without another lossy compression pass. FLAC compression effort 3 reduces CPU work and may produce slightly larger files than level 8; decoded samples are unchanged. MP3 keeps LAME encoder quality 0 and the same bitrate. It does not restore information lost in the original MP3. No artificial sample-rate increase is requested.
 * FFmpeg maps compatible tags and copies embedded cover packets. The app checks standard embedded tags and the primary cover before exporting; files that cannot retain those are reported, not silently saved. Container-specific or proprietary metadata cannot always be represented in another format. Originals are never changed.
-* One track at a time, bounded working storage, optional cancellation, and unique destination names via the Android system folder picker. Completed files remain; incomplete output is cleaned up where the storage provider allows it.
+* One track at a time, bounded working storage, optional cancellation, and unique destination names via the Android system folder picker. A regular local document is read directly through its read-only descriptor when the OS/provider supports it, avoiding a full temporary input copy; unsupported providers fall back to staged input. Destination names are indexed once per batch. Completed files remain; incomplete output is cleaned up where the storage provider allows it.
 
-The host codec fixtures verify transcoding, sample rates, embedded cover bytes and multiple metadata fields. Real Android device execution and provider behavior must separately be validated; cross-compilation alone does not prove them.
+The host codec fixtures verify transcoding, sample rates, embedded cover bytes, multiple metadata fields and exact decoded PCM equality with the previous encoder settings, including non-silent synthetic noise. They also exercise direct Linux descriptor reads and the staged alternative. Real Android device execution and provider behavior must separately be validated; cross-compilation alone does not prove them.

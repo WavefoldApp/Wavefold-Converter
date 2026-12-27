@@ -1,4 +1,4 @@
 package app.wavefold.converter
 
-/** Only a user-selected local document URI and its display name are retained. */
-internal data class Track(val title: String, val localUri: String)
+/** Metadata read locally from a user-selected document. No audio or artwork bytes are retained here. */
+internal data class Track(val title: String, val localUri: String, val artist: String? = null)

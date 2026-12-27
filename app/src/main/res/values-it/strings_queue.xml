@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Coda di conversione</string>
+    <string name="queue_destination_error">Scegli una cartella accessibile su questo dispositivo.</string>
+    <string name="queue_background_info">Puoi uscire dall’app; la conversione continua in background.</string>
+    <string name="queue_converted">Convertiti</string>
+    <string name="queue_not_converted">Non convertiti</string>
+    <string name="queue_waiting">In attesa</string>
+    <string name="queue_saved">Salvato</string>
+    <string name="queue_stopped">Interrotto</string>
+    <string name="queue_unknown_artist">Artista sconosciuto</string>
+</resources>

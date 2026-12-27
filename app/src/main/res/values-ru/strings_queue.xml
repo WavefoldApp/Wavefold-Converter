@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Очередь конвертации</string>
+    <string name="queue_destination_error">Выберите доступную папку на этом устройстве.</string>
+    <string name="queue_background_info">Можно выйти из приложения; конвертация продолжится в фоне.</string>
+    <string name="queue_converted">Конвертировано</string>
+    <string name="queue_not_converted">Не конвертировано</string>
+    <string name="queue_waiting">Ожидание</string>
+    <string name="queue_saved">Сохранено</string>
+    <string name="queue_stopped">Остановлено</string>
+    <string name="queue_unknown_artist">Неизвестный исполнитель</string>
+</resources>

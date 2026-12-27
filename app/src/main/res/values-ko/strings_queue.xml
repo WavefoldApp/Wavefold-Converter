@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">변환 대기열</string>
+    <string name="queue_destination_error">이 기기에서 접근할 수 있는 폴더를 선택하세요.</string>
+    <string name="queue_background_info">앱을 나가도 변환은 백그라운드에서 계속됩니다.</string>
+    <string name="queue_converted">변환 완료</string>
+    <string name="queue_not_converted">변환되지 않음</string>
+    <string name="queue_waiting">대기 중</string>
+    <string name="queue_saved">저장됨</string>
+    <string name="queue_stopped">중지됨</string>
+    <string name="queue_unknown_artist">알 수 없는 아티스트</string>
+</resources>

@@ -23,11 +23,23 @@ class AudioConversionPolicyTest {
         assertFalse(clean.contains(":"))
     }
 
+    @Test fun batchNamesReuseOneNormalizedIndex() {
+        val names = (1..10_000).mapTo(HashSet()) { "song-$it.flac" }
+        val raw = "Song-5000.mp3"
+        val first = AudioConversionPolicy.fileNameFromNormalizedNames(raw, Format.FLAC, names)
+        assertEquals("Song-5000 (2).flac", first)
+        names.add(first.lowercase())
+        assertEquals("Song-5000 (3).flac",
+            AudioConversionPolicy.fileNameFromNormalizedNames(raw, Format.FLAC, names))
+    }
+
     @Test fun argumentsUseHighQualityAndCopyMetadataWithoutShell() {
         val argv = AudioConversionPolicy.arguments("/codec", "/input with spaces; a.flac",
             "/temp/audio.mp3", Format.FLAC, Format.MP3)
         assertEquals("libmp3lame", argv[argv.indexOf("-c:a") + 1])
         assertEquals("320k", argv[argv.indexOf("-b:a") + 1])
+        assertEquals("0", argv[argv.indexOf("-compression_level") + 1])
+        assertEquals("1", argv[argv.indexOf("-filter_threads") + 1])
         assertTrue(argv.contains("/input with spaces; a.flac"))
         assertEquals("copy", argv[argv.indexOf("-c:v") + 1])
         assertEquals("0", argv[argv.indexOf("-map_metadata") + 1])
@@ -35,6 +47,8 @@ class AudioConversionPolicyTest {
         assertEquals("160k", lowRate[lowRate.indexOf("-b:a") + 1])
         val flac = AudioConversionPolicy.arguments("/codec", "/in", "/out", Format.MP3, Format.FLAC)
         assertEquals("24", flac[flac.indexOf("-bits_per_raw_sample") + 1])
+        assertEquals("3", flac[flac.indexOf("-compression_level") + 1])
+        assertEquals("s32", flac[flac.indexOf("-sample_fmt") + 1])
         assertFalse(flac.contains("-ar"))
         assertThrows(IllegalArgumentException::class.java) {
             AudioConversionPolicy.arguments("/codec", "/in", "/out", Format.MP3, Format.MP3)

@@ -7,6 +7,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -15,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -53,7 +56,7 @@ internal object LocalAudioConverter {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
             val occupied = HashSet<String>()
             context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null, null, null)?.use { c -> while (c.moveToNext()) occupied.add(c.getString(0)) }
+                null, null, null)?.use { c -> while (c.moveToNext()) c.getString(0)?.let { occupied.add(it.lowercase()) } }
                 ?: error("Cannot read destination folder")
             folder.mkdirs()
             // Only remove abandoned converter directories, never user data.
@@ -71,7 +74,14 @@ internal object LocalAudioConverter {
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { Result(song, State.FAILED, reason = e.localizedMessage?.take(240)) }
-                onResult(result)
+                if (result.state == State.SAVED) {
+                    // Once a complete file is exported, publish that result even if cancellation
+                    // arrives just before the UI update. No next track is started after cancellation.
+                    withContext(NonCancellable) {
+                        onProgress(Progress(index + 1, tracks.size, song, 1f))
+                        onResult(result)
+                    }
+                } else onResult(result)
             }
         } finally {
             temp?.deleteRecursively()
@@ -92,68 +102,92 @@ internal object LocalAudioConverter {
         var created: Uri? = null
         var committed = false
         try {
-            val display = if (uri.scheme == "file") File(uri.path.orEmpty()).name else
-                cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
+            val info = runCatching {
+                cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) to (if (it.isNull(1)) 0L else it.getLong(1)) else null
                 }
-            val name = display?.takeIf { it.isNotBlank() } ?: song.title
+            }.getOrNull()
+            val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
             // Query real format before copying; unsupported or identical formats never create output.
             val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
             if (audio.format == target) return Result(song, State.SAME_FORMAT)
             if (target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
                 return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
-            val input = cr.openInputStream(uri) ?: error("Cannot open local audio")
-            input.use { incoming -> source.outputStream().use { copy(incoming, it, dir) } }
+
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
             coroutineContext.ensureActive()
-            val original = metadata(source)
-            val executable = File(context.applicationInfo.nativeLibraryDir, "libwavefoldconvert.so")
-            val cmd = AudioConversionPolicy.arguments(executable.absolutePath, source.absolutePath,
-                output.absolutePath, audio.format, target, audio.sampleRate)
-            val process = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log).start()
-            try {
-                var lastActivity = System.nanoTime()
-                var lastSize = -1L
-                while (!process.waitFor(250, TimeUnit.MILLISECONDS)) {
-                    coroutineContext.ensureActive()
-                    require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
-                    val size = output.length() + log.length()
-                    if (size != lastSize) { lastActivity = System.nanoTime(); lastSize = size }
-                    require(System.nanoTime() - lastActivity < TimeUnit.MINUTES.toNanos(2)) { "Audio conversion stalled" }
-                    val micros = readProgress(log)
-                    if (audio.durationUs > 0 && micros != null)
-                        progress((micros.toDouble() / audio.durationUs).toFloat().coerceIn(0f, 0.95f))
-                }
-                coroutineContext.ensureActive()
-                if (process.exitValue() != 0 || !output.isFile || output.length() == 0L)
-                    error("Audio encoding failed")
-            } finally {
-                if (process.isAlive) {
-                    process.destroyForcibly()
-                    process.waitFor(2, TimeUnit.SECONDS)
+
+            // A regular, seekable local SAF descriptor can be read directly by the native encoder.
+            // The descriptor is opened read-only and kept alive while the child reads its own UID's
+            // /proc fd path. Pipe-backed or restricted providers retain the previous staging path.
+            var original: Metadata? = null
+            runCatching { cr.openFileDescriptor(uri, "r") }.getOrNull()?.use { descriptor ->
+                val regular = runCatching { Os.fstat(descriptor.fileDescriptor) }.getOrNull()
+                    ?.let { OsConstants.S_ISREG(it.st_mode) && it.st_size > 0 } == true
+                if (regular) {
+                    val direct = File("/proc/${android.os.Process.myPid()}/fd/${descriptor.fd}")
+                    val directMetadata = runCatching { metadata(direct) }.getOrNull()
+                    if (directMetadata != null) {
+                        coroutineContext.ensureActive()
+                        // A blocked /proc path typically exits before writing even a header. Retry
+                        // only an early failure; storage errors, cancellation and mid-encode errors
+                        // must not silently restart an expensive conversion.
+                        if (encode(context, direct, output, log, audio, target, allowInputFallback = true, progress = progress)) {
+                            original = directMetadata
+                        }
+                    }
                 }
             }
+
+            if (original == null) {
+                coroutineContext.ensureActive()
+                output.delete(); log.delete()
+                val size = info?.second ?: 0L
+                val input = cr.openInputStream(uri) ?: error("Cannot open local audio")
+                input.use { incoming ->
+                    source.outputStream().use { staged ->
+                        copy(incoming, staged, dir) { count ->
+                            if (size > 0) progress((count.toDouble() / size).toFloat().coerceIn(0f, 1f) * 0.05f)
+                        }
+                    }
+                }
+                require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
+                coroutineContext.ensureActive()
+                original = metadata(source)
+                check(encode(context, source, output, log, audio, target, allowInputFallback = false) {
+                    progress(0.05f + it * (0.90f / 0.95f))
+                }) { "Audio encoding failed" }
+                // No further source read is needed once metadata has been captured and the
+                // encoder has exited; release temporary storage before SAF export.
+                source.delete()
+            }
+            val originalMetadata = requireNotNull(original)
             val converted = inspect(context, Uri.fromFile(output)) ?: error("Converted file is not valid audio")
             if (converted.format != target || converted.channels != audio.channels) error("Unexpected output audio")
             val convertedTags = metadata(output)
             // Refuse a conversion that silently drops standard tags or the primary embedded image.
-            if (original.tags.any { (key, value) -> convertedTags.tags[key] != value } ||
-                (original.cover != null && !original.cover.contentEquals(convertedTags.cover)))
+            if (originalMetadata.tags.any { (key, value) -> convertedTags.tags[key] != value } ||
+                (originalMetadata.cover != null && !originalMetadata.cover.contentEquals(convertedTags.cover)))
                 error("Output could not preserve metadata or cover")
             coroutineContext.ensureActive()
-            val filename = AudioConversionPolicy.fileName(name, target, occupied)
+            val filename = AudioConversionPolicy.fileNameFromNormalizedNames(name, target, occupied)
             created = DocumentsContract.createDocument(cr, parent, target.mime, filename)
                 ?: error("Cannot create destination file")
             val destination = requireNotNull(created)
+            val outputSize = output.length()
+            progress(0.95f)
             cr.openOutputStream(destination, "w")?.use { destinationStream ->
-                output.inputStream().use { copy(it, destinationStream) }
+                output.inputStream().use { encoded ->
+                    copy(encoded, destinationStream) { count ->
+                        progress(0.95f + (count.toDouble() / outputSize).toFloat().coerceIn(0f, 1f) * 0.04f)
+                    }
+                }
             } ?: error("Cannot write destination file")
             committed = true
             val savedName = runCatching { cr.query(destination, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } }.getOrNull() ?: filename
-            occupied.add(savedName)
-            progress(1f)
+            occupied.add(savedName.lowercase())
             return Result(song, State.SAVED, savedName)
         } finally {
             if (!committed) created?.let { runCatching { DocumentsContract.deleteDocument(cr, it) } }
@@ -161,18 +195,74 @@ internal object LocalAudioConverter {
         }
     }
 
-    private suspend fun copy(input: InputStream, output: OutputStream, storage: File? = null) {
+    /** Returns false only for an early native input failure where a staged retry is safe. */
+    private suspend fun encode(
+        context: Context, input: File, output: File, log: File, audio: Audio,
+        target: AudioConversionPolicy.Format, allowInputFallback: Boolean, progress: suspend (Float) -> Unit,
+    ): Boolean {
+        val executable = File(context.applicationInfo.nativeLibraryDir, "libwavefoldconvert.so")
+        val cmd = AudioConversionPolicy.arguments(executable.absolutePath, input.absolutePath,
+            output.absolutePath, audio.format, target, audio.sampleRate)
+        val process = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log).start()
+        try {
+            // No input is supplied to the child; close its stdin immediately.
+            process.outputStream.close()
+            var lastActivity = System.nanoTime()
+            var lastSize = -1L
+            var emitted = 0f
+            while (!process.waitFor(125, TimeUnit.MILLISECONDS)) {
+                coroutineContext.ensureActive()
+                require(output.parentFile!!.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
+                val size = output.length() + log.length()
+                if (size != lastSize) { lastActivity = System.nanoTime(); lastSize = size }
+                require(System.nanoTime() - lastActivity < TimeUnit.MINUTES.toNanos(2)) { "Audio conversion stalled" }
+                val micros = readProgress(log)
+                if (audio.durationUs > 0 && micros != null) {
+                    val fraction = (micros.toDouble() / audio.durationUs).toFloat().coerceIn(0f, 0.95f)
+                    if (fraction > emitted) { emitted = fraction; progress(fraction) }
+                }
+            }
+            coroutineContext.ensureActive()
+            if (process.exitValue() != 0 || !output.isFile || output.length() == 0L) {
+                if (allowInputFallback && emitted == 0f && output.length() == 0L) return false
+                error("Audio encoding failed")
+            }
+            return true
+        } finally {
+            if (process.isAlive) {
+                process.destroyForcibly()
+                process.waitFor(2, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    private suspend fun copy(
+        input: InputStream, output: OutputStream, storage: File? = null, onBytes: (suspend (Long) -> Unit)? = null,
+    ) {
         val buffer = ByteArray(128 * 1024)
-        var checkedBytes = 0L
+        var copied = 0L
+        var nextStorageCheck = 0L
+        var lastReport = System.nanoTime()
         while (true) {
             coroutineContext.ensureActive()
-            if (storage != null && checkedBytes % (4L * 1024 * 1024) < buffer.size)
+            if (storage != null && copied >= nextStorageCheck) {
                 require(storage.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
+                nextStorageCheck = copied + 4L * 1024 * 1024
+            }
             val n = input.read(buffer)
             if (n < 0) break
-            if (n > 0) { output.write(buffer, 0, n); checkedBytes += n }
+            if (n > 0) {
+                output.write(buffer, 0, n)
+                copied += n
+                val now = System.nanoTime()
+                if (onBytes != null && now - lastReport >= TimeUnit.MILLISECONDS.toNanos(125)) {
+                    lastReport = now
+                    onBytes(copied)
+                }
+            }
         }
         output.flush()
+        onBytes?.invoke(copied)
     }
 
     private fun inspect(context: Context, uri: Uri): Audio? {

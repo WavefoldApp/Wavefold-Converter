@@ -2,6 +2,7 @@ name: Converter CI
 on:
   push:
     branches: [main, dev]
+    tags: ['v*']
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -9,39 +10,134 @@ permissions:
   contents: read
 concurrency:
   group: converter-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   resources:
-    name: Launcher resources
+    name: Resources, translations and pipeline policy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: python3 .github/scripts/test_launcher.py
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
   android:
-    name: Android build and unit tests
+    name: Android build, lint, unit tests and APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/') }}
       - name: Install SDK
         run: bash .github/scripts/setup_android_cli.sh
-      - name: Verify project
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --build-cache --max-workers=3
+      - name: Compile and validate both variants
+        run: ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease --no-daemon --build-cache --max-workers=3
+      - name: Verify debug APK identity, signature and native ABIs
+        run: python3 .github/scripts/apk_integrity.py app/build/outputs/apk/debug/app-debug.apk
+      - name: Exercise the signing and certificate validator with a disposable CI test key
+        run: bash .github/scripts/test_signing.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: converter-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: converter-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
   codec:
     name: Codec and metadata fixtures
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python3 native/converter/test-fixtures.py
+  tag:
+    name: Release tag policy
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.policy.outputs.prerelease }}
+      version: ${{ steps.policy.outputs.version }}
+      environment: ${{ steps.policy.outputs.environment }}
+      commit: ${{ steps.policy.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate exact version and branch ancestry
+        id: policy
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main refs/heads/dev:refs/remotes/origin/dev
+          python3 .github/scripts/release_policy.py "$TAG" "$SHA" >> "$GITHUB_OUTPUT"
+  sign:
+    name: Sign and validate Converter release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [resources, android, codec, tag]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.tag.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash .github/scripts/setup_android_cli.sh
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: converter-unsigned
+          path: unsigned
+      - name: Sign with independent Converter identity, verify actual certificate
+        env:
+          TAG: ${{ github.ref_name }}
+          CONVERTER_SIGNING_KEY: ${{ secrets.CONVERTER_SIGNING_KEY }}
+          CONVERTER_STORE_PASSWORD: ${{ secrets.CONVERTER_STORE_PASSWORD }}
+          CONVERTER_KEY_ALIAS: ${{ secrets.CONVERTER_KEY_ALIAS }}
+          CONVERTER_KEY_PASSWORD: ${{ secrets.CONVERTER_KEY_PASSWORD }}
+          CONVERTER_EXPECTED_CERT_SHA256: ${{ vars.CONVERTER_EXPECTED_CERT_SHA256 }}
+        run: bash .github/scripts/sign_release.sh "$TAG" unsigned/app-release-unsigned.apk release
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: converter-signed-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    name: Publish verified GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [resources, android, codec, tag, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: converter-signed-release
+          path: release
+      - name: Verify tag still points to signed commit and create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.tag.outputs.commit }}
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+        run: bash .github/scripts/publish_release.sh "$TAG" "$SHA" "$PRERELEASE"

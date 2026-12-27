@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Kolejka konwersji</string>
+    <string name="queue_destination_error">Wybierz dostępny folder na tym urządzeniu.</string>
+    <string name="queue_background_info">Możesz wyjść z aplikacji; konwersja będzie kontynuowana w tle.</string>
+    <string name="queue_converted">Przekonwertowane</string>
+    <string name="queue_not_converted">Nieprzekonwertowane</string>
+    <string name="queue_waiting">Oczekuje</string>
+    <string name="queue_saved">Zapisano</string>
+    <string name="queue_stopped">Zatrzymano</string>
+    <string name="queue_unknown_artist">Nieznany wykonawca</string>
+</resources>

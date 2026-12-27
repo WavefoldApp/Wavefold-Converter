@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">रूपांतरण कतार</string>
+    <string name="queue_destination_error">इस डिवाइस पर उपलब्ध फ़ोल्डर चुनें।</string>
+    <string name="queue_background_info">आप ऐप से बाहर जा सकते हैं; रूपांतरण पृष्ठभूमि में जारी रहेगा।</string>
+    <string name="queue_converted">रूपांतरित</string>
+    <string name="queue_not_converted">रूपांतरित नहीं</string>
+    <string name="queue_waiting">प्रतीक्षा में</string>
+    <string name="queue_saved">सहेजा गया</string>
+    <string name="queue_stopped">रोक दिया गया</string>
+    <string name="queue_unknown_artist">अज्ञात कलाकार</string>
+</resources>

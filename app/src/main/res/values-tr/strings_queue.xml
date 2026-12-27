@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Dönüştürme sırası</string>
+    <string name="queue_destination_error">Bu cihazda erişilebilir bir klasör seçin.</string>
+    <string name="queue_background_info">Uygulamadan çıkabilirsiniz; dönüştürme arka planda sürer.</string>
+    <string name="queue_converted">Dönüştürülenler</string>
+    <string name="queue_not_converted">Dönüştürülmeyenler</string>
+    <string name="queue_waiting">Bekliyor</string>
+    <string name="queue_saved">Kaydedildi</string>
+    <string name="queue_stopped">Durduruldu</string>
+    <string name="queue_unknown_artist">Bilinmeyen sanatçı</string>
+</resources>

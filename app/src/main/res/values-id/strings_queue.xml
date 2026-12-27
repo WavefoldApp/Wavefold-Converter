@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Antrean konversi</string>
+    <string name="queue_destination_error">Pilih folder yang dapat diakses di perangkat ini.</string>
+    <string name="queue_background_info">Anda dapat keluar dari aplikasi; konversi berlanjut di latar belakang.</string>
+    <string name="queue_converted">Dikonversi</string>
+    <string name="queue_not_converted">Tidak dikonversi</string>
+    <string name="queue_waiting">Menunggu</string>
+    <string name="queue_saved">Tersimpan</string>
+    <string name="queue_stopped">Dihentikan</string>
+    <string name="queue_unknown_artist">Artis tidak dikenal</string>
+</resources>

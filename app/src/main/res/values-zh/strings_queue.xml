@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">转换队列</string>
+    <string name="queue_destination_error">请选择此设备上可访问的文件夹。</string>
+    <string name="queue_background_info">退出应用后，转换仍会在后台继续。</string>
+    <string name="queue_converted">已转换</string>
+    <string name="queue_not_converted">未转换</string>
+    <string name="queue_waiting">等待中</string>
+    <string name="queue_saved">已保存</string>
+    <string name="queue_stopped">已停止</string>
+    <string name="queue_unknown_artist">未知艺人</string>
+</resources>

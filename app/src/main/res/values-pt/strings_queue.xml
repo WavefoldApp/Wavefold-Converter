@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Fila de conversão</string>
+    <string name="queue_destination_error">Escolha uma pasta acessível neste dispositivo.</string>
+    <string name="queue_background_info">Você pode sair do app; a conversão continua em segundo plano.</string>
+    <string name="queue_converted">Convertidas</string>
+    <string name="queue_not_converted">Não convertidas</string>
+    <string name="queue_waiting">Aguardando</string>
+    <string name="queue_saved">Salva</string>
+    <string name="queue_stopped">Interrompida</string>
+    <string name="queue_unknown_artist">Artista desconhecido</string>
+</resources>

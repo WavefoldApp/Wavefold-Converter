@@ -1,0 +1,51 @@
+package app.wavefold.converter
+
+import android.net.Uri
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal data class QueueSnapshot(
+    val tracks: List<Track> = emptyList(),
+    val target: AudioConversionPolicy.Format = AudioConversionPolicy.Format.FLAC,
+    val loading: Boolean = false,
+    val running: Boolean = false,
+    val current: LocalAudioConverter.Progress? = null,
+    val results: Map<String, LocalAudioConverter.Result> = emptyMap(),
+    val error: String? = null,
+    val cancelled: Boolean = false,
+) {
+    fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
+        LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
+        LocalAudioConverter.State.SAME_FORMAT -> QueuePhase.SKIPPED
+        LocalAudioConverter.State.UNSUPPORTED -> QueuePhase.UNSUPPORTED
+        LocalAudioConverter.State.FAILED -> QueuePhase.FAILED
+        null -> when {
+            running && current?.song?.localUri == track.localUri -> QueuePhase.CONVERTING
+            running -> QueuePhase.WAITING
+            cancelled || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
+            else -> QueuePhase.READY
+        }
+    }
+
+    fun fraction(track: Track): Float = when (phase(track)) {
+        QueuePhase.SAVED -> 1f
+        QueuePhase.CONVERTING -> current?.fraction?.coerceIn(0f, 1f) ?: 0f
+        else -> 0f
+    }
+}
+
+internal enum class QueuePhase { READY, WAITING, CONVERTING, SAVED, SKIPPED, UNSUPPORTED, FAILED, STOPPED }
+internal data class BatchRequest(
+    val tracks: List<Track>, val format: AudioConversionPolicy.Format,
+    val tree: Uri, val releaseTree: Boolean
+)
+
+/** Process-owned state; service owns the batch, not an Activity or its ViewModel. Main-thread writes only. */
+internal object ConversionSession {
+    private val mutable = MutableStateFlow(QueueSnapshot())
+    val state = mutable.asStateFlow()
+    fun update(block: (QueueSnapshot) -> QueueSnapshot) { mutable.value = block(mutable.value) }
+    var pending: BatchRequest? = null
+    var cancel: (() -> Unit)? = null
+    var cancelPending: Boolean = false
+}

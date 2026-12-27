@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Черга конвертації</string>
+    <string name="queue_destination_error">Виберіть доступну папку на цьому пристрої.</string>
+    <string name="queue_background_info">Можна вийти із застосунку; конвертація триватиме у фоновому режимі.</string>
+    <string name="queue_converted">Конвертовано</string>
+    <string name="queue_not_converted">Не конвертовано</string>
+    <string name="queue_waiting">Очікування</string>
+    <string name="queue_saved">Збережено</string>
+    <string name="queue_stopped">Зупинено</string>
+    <string name="queue_unknown_artist">Невідомий виконавець</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Conversiewachtrij</string>
+    <string name="queue_destination_error">Kies een toegankelijke map op dit apparaat.</string>
+    <string name="queue_background_info">Je kunt de app verlaten; de conversie gaat op de achtergrond verder.</string>
+    <string name="queue_converted">Geconverteerd</string>
+    <string name="queue_not_converted">Niet geconverteerd</string>
+    <string name="queue_waiting">Wachten</string>
+    <string name="queue_saved">Opgeslagen</string>
+    <string name="queue_stopped">Gestopt</string>
+    <string name="queue_unknown_artist">Onbekende artiest</string>
+</resources>

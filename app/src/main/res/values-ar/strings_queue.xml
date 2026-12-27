@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">قائمة انتظار التحويل</string>
+    <string name="queue_destination_error">اختر مجلدًا يمكن الوصول إليه على هذا الجهاز.</string>
+    <string name="queue_background_info">يمكنك مغادرة التطبيق؛ يستمر التحويل في الخلفية.</string>
+    <string name="queue_converted">تم التحويل</string>
+    <string name="queue_not_converted">لم يتم التحويل</string>
+    <string name="queue_waiting">قيد الانتظار</string>
+    <string name="queue_saved">تم الحفظ</string>
+    <string name="queue_stopped">تم الإيقاف</string>
+    <string name="queue_unknown_artist">فنان غير معروف</string>
+</resources>

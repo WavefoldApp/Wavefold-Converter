@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">תור המרה</string>
+    <string name="queue_destination_error">יש לבחור תיקייה נגישה במכשיר זה.</string>
+    <string name="queue_background_info">אפשר לצאת מהיישום; ההמרה תימשך ברקע.</string>
+    <string name="queue_converted">הומרו</string>
+    <string name="queue_not_converted">לא הומרו</string>
+    <string name="queue_waiting">בהמתנה</string>
+    <string name="queue_saved">נשמר</string>
+    <string name="queue_stopped">הופסק</string>
+    <string name="queue_unknown_artist">אמן לא מוכר</string>
+</resources>

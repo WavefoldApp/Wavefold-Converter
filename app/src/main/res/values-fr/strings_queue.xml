@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">File de conversion</string>
+    <string name="queue_destination_error">Choisissez un dossier accessible sur cet appareil.</string>
+    <string name="queue_background_info">Vous pouvez quitter l’application ; la conversion continue en arrière-plan.</string>
+    <string name="queue_converted">Convertis</string>
+    <string name="queue_not_converted">Non convertis</string>
+    <string name="queue_waiting">En attente</string>
+    <string name="queue_saved">Enregistré</string>
+    <string name="queue_stopped">Arrêté</string>
+    <string name="queue_unknown_artist">Artiste inconnu</string>
+</resources>

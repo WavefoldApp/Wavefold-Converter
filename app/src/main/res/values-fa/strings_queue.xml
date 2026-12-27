@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">صف تبدیل</string>
+    <string name="queue_destination_error">پوشه‌ای قابل دسترسی در این دستگاه انتخاب کنید.</string>
+    <string name="queue_background_info">می‌توانید از برنامه خارج شوید؛ تبدیل در پس‌زمینه ادامه دارد.</string>
+    <string name="queue_converted">تبدیل‌شده</string>
+    <string name="queue_not_converted">تبدیل‌نشده</string>
+    <string name="queue_waiting">در انتظار</string>
+    <string name="queue_saved">ذخیره شد</string>
+    <string name="queue_stopped">متوقف شد</string>
+    <string name="queue_unknown_artist">هنرمند ناشناخته</string>
+</resources>

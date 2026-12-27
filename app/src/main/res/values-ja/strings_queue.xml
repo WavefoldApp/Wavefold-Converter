@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">変換キュー</string>
+    <string name="queue_destination_error">この端末でアクセスできるフォルダを選択してください。</string>
+    <string name="queue_background_info">アプリを閉じても変換はバックグラウンドで続行されます。</string>
+    <string name="queue_converted">変換済み</string>
+    <string name="queue_not_converted">未変換</string>
+    <string name="queue_waiting">待機中</string>
+    <string name="queue_saved">保存済み</string>
+    <string name="queue_stopped">停止済み</string>
+    <string name="queue_unknown_artist">不明なアーティスト</string>
+</resources>

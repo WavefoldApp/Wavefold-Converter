@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Konverteringskö</string>
+    <string name="queue_destination_error">Välj en tillgänglig mapp på den här enheten.</string>
+    <string name="queue_background_info">Du kan lämna appen; konverteringen fortsätter i bakgrunden.</string>
+    <string name="queue_converted">Konverterade</string>
+    <string name="queue_not_converted">Ej konverterade</string>
+    <string name="queue_waiting">Väntar</string>
+    <string name="queue_saved">Sparad</string>
+    <string name="queue_stopped">Stoppad</string>
+    <string name="queue_unknown_artist">Okänd artist</string>
+</resources>

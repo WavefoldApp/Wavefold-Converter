@@ -1,7 +1,8 @@
-"""Exercise converter flags using synthetic silence only. Run with an exact host build or system FFmpeg."""
+"""Exercise converter flags with synthetic silence and test noise; no music. Use the exact host build or system FFmpeg."""
 from pathlib import Path
 import hashlib
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -19,23 +20,44 @@ def run(*args):
 def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
 
-def fixture(path, cover, rate):
-    args = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"anullsrc=r={rate}:cl=stereo"]
+def fixture(path, cover, rate, noise=False):
+    source = f"anoisesrc=r={rate}:a=0.15:c=pink:s=42" if noise else f"anullsrc=r={rate}:cl=stereo"
+    args = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source]
     if cover: args += ["-i", str(cover), "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"]
-    args += ["-t", "1", "-c:a", "flac"]
+    args += ["-t", "1", "-ac", "2", "-c:a", "flac"]
     for key, value in TAGS.items(): args += ["-metadata", f"{key}={value}"]
     run(*args, str(path))
 
-def convert(source, dest, bitrate="320k"):
+def convert(source, dest, bitrate="320k", *, old=False, direct=False):
     output_format = dest.suffix[1:]
     args = [converter, "-nostdin", "-max_alloc", "134217728", "-hide_banner", "-loglevel", "error",
-            "-nostats", "-progress", "pipe:1", "-threads", "2", "-f", source.suffix[1:], "-i", str(source),
-            "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0", "-map_metadata:s:a:0", "0:s:a:0",
-            "-c:v", "copy", "-disposition:v", "attached_pic"]
-    args += (["-c:a", "libmp3lame", "-b:a", bitrate, "-compression_level", "0", "-id3v2_version", "4"]
-             if output_format == "mp3" else
-             ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-compression_level", "8"])
-    run(*args, "-threads", "2", "-f", output_format, "-y", str(dest))
+            "-nostats", "-progress", "pipe:1"]
+    if not old:
+        args += ["-filter_threads", "1"]
+    encoding = (["-c:a", "libmp3lame", "-b:a", bitrate, "-compression_level", "0", "-id3v2_version", "4"]
+                if output_format == "mp3" else
+                ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
+                 "-compression_level", "8" if old else "3"])
+    tail = ["-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0", "-map_metadata:s:a:0", "0:s:a:0",
+            "-c:v", "copy", "-disposition:v", "attached_pic"] + encoding + [
+                "-threads", "2", "-f", output_format, "-y", str(dest)]
+    def convert_input(path):
+        run(*args, "-threads", "2", "-f", source.suffix[1:], "-i", path, *tail)
+    if direct:
+        # Linux analog of the optional Android read-only descriptor path.
+        # A provider/platform that denies reopening the fd must use the normal staged path.
+        with source.open("rb") as handle:
+            try:
+                convert_input(f"/proc/{os.getpid()}/fd/{handle.fileno()}")
+                return True
+            except subprocess.CalledProcessError:
+                dest.unlink(missing_ok=True)
+    convert_input(str(source))
+    return False
+
+def pcm(path):
+    return run("ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
+               "-f", "s24le", "-c:a", "pcm_s24le", "-")
 
 def verify(path, fmt, rate, cover):
     doc = json.loads(run("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)))
@@ -55,16 +77,27 @@ with tempfile.TemporaryDirectory(prefix="wavefold-converter-test-") as d:
     cover = root / "art.png"
     cover.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) +
                       chunk(b"IDAT", zlib.compress((b"\0" + bytes([42, 95, 150]) * 16) * 16)) + chunk(b"IEND", b""))
-    for index, rate, art, bitrate in [(1, 48000, cover, "320k"), (2, 22050, None, "160k")]:
+    direct_count = 0
+    for index, rate, art, bitrate in [(1, 48000, cover, "320k"), (2, 22050, None, "160k"),
+                                      (3, 44100, cover, "320k")]:
         original = root / f"track-{index}.flac"
         encoded = root / f"track-{index}.mp3"
         roundtrip = root / f"converted-{index}.flac"
-        fixture(original, art, rate)
+        fixture(original, art, rate, noise=index == 3)
         checksum = hashlib.sha256(original.read_bytes()).digest()
-        convert(original, encoded, bitrate)
+        direct_count += convert(original, encoded, bitrate, direct=True)
         verify(encoded, "mp3", rate, art)
-        convert(encoded, roundtrip)
+        old_mp3 = root / f"legacy-{index}.mp3"
+        convert(original, old_mp3, bitrate, old=True)
+        assert pcm(encoded) == pcm(old_mp3), "MP3 quality settings must remain unchanged"
+        mp3_checksum = hashlib.sha256(encoded.read_bytes()).digest()
+        direct_count += convert(encoded, roundtrip, direct=True)
         verify(roundtrip, "flac", rate, art)
+        old_flac = root / f"legacy-{index}.flac"
+        convert(encoded, old_flac, old=True)
+        assert pcm(roundtrip) == pcm(old_flac), "FLAC compression effort must not change decoded samples"
         assert hashlib.sha256(original.read_bytes()).digest() == checksum
+        assert hashlib.sha256(encoded.read_bytes()).digest() == mp3_checksum
         assert encoded.exists() and roundtrip.exists()
-print("PASS: MP3/FLAC outputs, 48/22.05 kHz, unchanged originals, 11 tags, exact cover on both directions; 2 synthetic tracks")
+print(f"PASS: MP3/FLAC, 48/44.1/22.05 kHz, unchanged originals, 11 tags, exact cover, "
+      f"sample-identical old/new output, 3 synthetic tracks; {direct_count}/6 direct descriptor reads")

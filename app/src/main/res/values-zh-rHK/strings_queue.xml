@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">轉換佇列</string>
+    <string name="queue_destination_error">請選擇此裝置上可存取的資料夾。</string>
+    <string name="queue_background_info">離開應用程式後，轉換仍會在背景繼續。</string>
+    <string name="queue_converted">已轉換</string>
+    <string name="queue_not_converted">未轉換</string>
+    <string name="queue_waiting">等候中</string>
+    <string name="queue_saved">已儲存</string>
+    <string name="queue_stopped">已停止</string>
+    <string name="queue_unknown_artist">未知歌手</string>
+</resources>

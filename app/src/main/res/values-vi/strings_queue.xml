@@ -1,0 +1,11 @@
+<resources>
+    <string name="queue_title">Hàng đợi chuyển đổi</string>
+    <string name="queue_destination_error">Chọn một thư mục có thể truy cập trên thiết bị này.</string>
+    <string name="queue_background_info">Bạn có thể thoát ứng dụng; quá trình chuyển đổi tiếp tục chạy nền.</string>
+    <string name="queue_converted">Đã chuyển đổi</string>
+    <string name="queue_not_converted">Chưa chuyển đổi</string>
+    <string name="queue_waiting">Đang chờ</string>
+    <string name="queue_saved">Đã lưu</string>
+    <string name="queue_stopped">Đã dừng</string>
+    <string name="queue_unknown_artist">Nghệ sĩ không rõ</string>
+</resources>
