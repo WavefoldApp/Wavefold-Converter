@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Wavefold Converter</string>
+    <string name="app_name" translatable="false">Wavefold Converter</string>
     <string name="converter_title">Converter</string>
     <string name="converter_subtitle">Your audio, in the format you need.</string>
     <string name="source_files">Audio files</string>

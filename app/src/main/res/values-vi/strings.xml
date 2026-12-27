@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">Trình chuyển đổi</string>
+    <string name="converter_subtitle">Âm thanh của bạn, theo định dạng mong muốn.</string>
+    <string name="source_files">Tệp âm thanh</string>
+    <string name="choose_audio">Thêm tệp âm thanh</string>
+    <string name="clear_selection">Bỏ chọn tất cả</string>
+    <string name="remove">Xóa</string>
+    <string name="cancel">Hủy</string>
+    <string name="cancel_job">Hủy chuyển đổi?</string>
+    <string name="keep_working">Tiếp tục chuyển đổi</string>
+    <string name="converting">Đang chuyển đổi</string>
+    <string name="failed">Thất bại</string>
+    <string name="untitled">Tệp âm thanh</string>
+    <string name="local_only_rejected">Đã bỏ qua %1$d tệp: hãy chọn âm thanh lưu trên thiết bị này.</string>
+    <string name="offline_footer">Chuyển đổi trên thiết bị · Không tài khoản · Không tải lên</string>
+</resources>

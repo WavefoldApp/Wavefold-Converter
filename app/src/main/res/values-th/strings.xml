@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">ตัวแปลงไฟล์</string>
+    <string name="converter_subtitle">เสียงของคุณในรูปแบบที่ต้องการ</string>
+    <string name="source_files">ไฟล์เสียง</string>
+    <string name="choose_audio">เพิ่มไฟล์เสียง</string>
+    <string name="clear_selection">ล้างการเลือก</string>
+    <string name="remove">นำออก</string>
+    <string name="cancel">ยกเลิก</string>
+    <string name="cancel_job">ยกเลิกการแปลงไฟล์หรือไม่</string>
+    <string name="keep_working">แปลงต่อ</string>
+    <string name="converting">กำลังแปลงไฟล์</string>
+    <string name="failed">ไม่สำเร็จ</string>
+    <string name="untitled">ไฟล์เสียง</string>
+    <string name="local_only_rejected">ข้าม %1$d ไฟล์: เลือกเสียงที่จัดเก็บในอุปกรณ์นี้</string>
+    <string name="offline_footer">แปลงบนอุปกรณ์ · ไม่ต้องมีบัญชี · ไม่อัปโหลด</string>
+</resources>

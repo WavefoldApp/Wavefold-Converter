@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">ממיר שמע</string>
+    <string name="converter_subtitle">השמע שלך, בתבנית הרצויה.</string>
+    <string name="source_files">קובצי שמע</string>
+    <string name="choose_audio">הוספת קובצי שמע</string>
+    <string name="clear_selection">ניקוי הבחירה</string>
+    <string name="remove">הסרה</string>
+    <string name="cancel">ביטול</string>
+    <string name="cancel_job">לבטל את ההמרה?</string>
+    <string name="keep_working">המשך המרה</string>
+    <string name="converting">ממיר</string>
+    <string name="failed">נכשל</string>
+    <string name="untitled">קובץ שמע</string>
+    <string name="local_only_rejected">דולגו %1$d קבצים: יש לבחור שמע השמור במכשיר זה.</string>
+    <string name="offline_footer">המרה במכשיר · ללא חשבון · ללא העלאה</string>
+</resources>

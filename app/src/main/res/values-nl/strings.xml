@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">Converter</string>
+    <string name="converter_subtitle">Je audio, in het gewenste formaat.</string>
+    <string name="source_files">Audiobestanden</string>
+    <string name="choose_audio">Audiobestanden toevoegen</string>
+    <string name="clear_selection">Selectie wissen</string>
+    <string name="remove">Verwijderen</string>
+    <string name="cancel">Annuleren</string>
+    <string name="cancel_job">Conversie annuleren?</string>
+    <string name="keep_working">Doorgaan met converteren</string>
+    <string name="converting">Converteren</string>
+    <string name="failed">Mislukt</string>
+    <string name="untitled">Audiobestand</string>
+    <string name="local_only_rejected">%1$d bestanden overgeslagen: kies audio op dit apparaat.</string>
+    <string name="offline_footer">Lokale conversie · Geen account · Geen uploads</string>
+</resources>

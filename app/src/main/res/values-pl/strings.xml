@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">Konwerter</string>
+    <string name="converter_subtitle">Twoje audio w wybranym formacie.</string>
+    <string name="source_files">Pliki audio</string>
+    <string name="choose_audio">Dodaj pliki audio</string>
+    <string name="clear_selection">Wyczyść zaznaczenie</string>
+    <string name="remove">Usuń</string>
+    <string name="cancel">Anuluj</string>
+    <string name="cancel_job">Anulować konwersję?</string>
+    <string name="keep_working">Kontynuuj konwersję</string>
+    <string name="converting">Konwertowanie</string>
+    <string name="failed">Niepowodzenie</string>
+    <string name="untitled">Plik audio</string>
+    <string name="local_only_rejected">Pominięto %1$d plików: wybierz audio zapisane na tym urządzeniu.</string>
+    <string name="offline_footer">Konwersja lokalna · Bez konta · Bez przesyłania</string>
+</resources>

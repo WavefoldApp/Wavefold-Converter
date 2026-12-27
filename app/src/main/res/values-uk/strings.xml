@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">Конвертер</string>
+    <string name="converter_subtitle">Ваше аудіо в потрібному форматі.</string>
+    <string name="source_files">Аудіофайли</string>
+    <string name="choose_audio">Додати аудіофайли</string>
+    <string name="clear_selection">Очистити вибір</string>
+    <string name="remove">Видалити</string>
+    <string name="cancel">Скасувати</string>
+    <string name="cancel_job">Скасувати конвертацію?</string>
+    <string name="keep_working">Продовжити конвертацію</string>
+    <string name="converting">Конвертація</string>
+    <string name="failed">Помилка</string>
+    <string name="untitled">Аудіофайл</string>
+    <string name="local_only_rejected">Пропущено файлів: %1$d. Виберіть аудіо на цьому пристрої.</string>
+    <string name="offline_footer">Локальна конвертація · Без облікового запису · Без надсилання</string>
+</resources>

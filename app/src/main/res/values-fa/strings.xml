@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">مبدل صوتی</string>
+    <string name="converter_subtitle">صدای شما در قالب دلخواه.</string>
+    <string name="source_files">فایل‌های صوتی</string>
+    <string name="choose_audio">افزودن فایل‌های صوتی</string>
+    <string name="clear_selection">پاک کردن انتخاب</string>
+    <string name="remove">حذف</string>
+    <string name="cancel">لغو</string>
+    <string name="cancel_job">تبدیل لغو شود؟</string>
+    <string name="keep_working">ادامه تبدیل</string>
+    <string name="converting">در حال تبدیل</string>
+    <string name="failed">ناموفق</string>
+    <string name="untitled">فایل صوتی</string>
+    <string name="local_only_rejected">%1$d فایل نادیده گرفته شد: صدای ذخیره‌شده در این دستگاه را انتخاب کنید.</string>
+    <string name="offline_footer">تبدیل روی دستگاه · بدون حساب · بدون بارگذاری</string>
+</resources>

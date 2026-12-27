@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">Konverter</string>
+    <string name="converter_subtitle">Audio Anda, dalam format yang dibutuhkan.</string>
+    <string name="source_files">Berkas audio</string>
+    <string name="choose_audio">Tambahkan berkas audio</string>
+    <string name="clear_selection">Hapus pilihan</string>
+    <string name="remove">Hapus</string>
+    <string name="cancel">Batal</string>
+    <string name="cancel_job">Batalkan konversi?</string>
+    <string name="keep_working">Lanjutkan konversi</string>
+    <string name="converting">Mengonversi</string>
+    <string name="failed">Gagal</string>
+    <string name="untitled">Berkas audio</string>
+    <string name="local_only_rejected">%1$d berkas dilewati: pilih audio yang tersimpan di perangkat ini.</string>
+    <string name="offline_footer">Konversi di perangkat · Tanpa akun · Tanpa unggahan</string>
+</resources>

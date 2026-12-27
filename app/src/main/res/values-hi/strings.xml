@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">कन्वर्टर</string>
+    <string name="converter_subtitle">आपका ऑडियो, आपके पसंदीदा फ़ॉर्मैट में।</string>
+    <string name="source_files">ऑडियो फ़ाइलें</string>
+    <string name="choose_audio">ऑडियो फ़ाइलें जोड़ें</string>
+    <string name="clear_selection">चयन हटाएँ</string>
+    <string name="remove">हटाएँ</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="cancel_job">क्या कन्वर्ज़न रद्द करें?</string>
+    <string name="keep_working">कन्वर्ज़न जारी रखें</string>
+    <string name="converting">कन्वर्ट हो रहा है</string>
+    <string name="failed">विफल</string>
+    <string name="untitled">ऑडियो फ़ाइल</string>
+    <string name="local_only_rejected">%1$d फ़ाइलें छोड़ी गईं: इस डिवाइस पर सहेजा गया ऑडियो चुनें।</string>
+    <string name="offline_footer">डिवाइस पर कन्वर्ज़न · खाता नहीं · अपलोड नहीं</string>
+</resources>

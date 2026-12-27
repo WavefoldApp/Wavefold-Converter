@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">محوّل الصوت</string>
+    <string name="converter_subtitle">صوتك بالتنسيق الذي تحتاجه.</string>
+    <string name="source_files">ملفات الصوت</string>
+    <string name="choose_audio">إضافة ملفات صوتية</string>
+    <string name="clear_selection">مسح التحديد</string>
+    <string name="remove">إزالة</string>
+    <string name="cancel">إلغاء</string>
+    <string name="cancel_job">هل تريد إلغاء التحويل؟</string>
+    <string name="keep_working">متابعة التحويل</string>
+    <string name="converting">جارٍ التحويل</string>
+    <string name="failed">فشل</string>
+    <string name="untitled">ملف صوتي</string>
+    <string name="local_only_rejected">تم تخطي %1$d من الملفات: اختر الصوت المخزن على هذا الجهاز.</string>
+    <string name="offline_footer">تحويل على الجهاز · دون حساب · دون رفع ملفات</string>
+</resources>

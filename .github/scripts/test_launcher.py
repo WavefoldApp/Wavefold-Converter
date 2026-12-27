@@ -1,4 +1,5 @@
 import struct
+import re
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree
@@ -26,6 +27,35 @@ class LauncherTests(unittest.TestCase):
         w, h = png_size(ROOT / 'artwork/launcher-icon.png')
         self.assertEqual(w, h)
         self.assertGreaterEqual(w, 512)
+
+
+    def test_all_locale_strings_are_complete(self):
+        res = ROOT / "app/src/main/res"
+
+        def strings(directory):
+            result = {}
+            for path in sorted(directory.glob("*.xml")):
+                for node in ElementTree.parse(path).getroot().findall("string"):
+                    key = node.attrib["name"]
+                    self.assertNotIn(key, result, f"{directory.name}: duplicate {key}")
+                    result[key] = node
+            return result
+
+        primary = strings(res / "values")
+        localized = {
+            key: node for key, node in primary.items()
+            if node.get("translatable") != "false"
+        }
+        self.assertEqual(primary["app_name"].get("translatable"), "false")
+        for directory in sorted(res.glob("values-*")):
+            with self.subTest(locale=directory.name):
+                translated = strings(directory)
+                self.assertEqual(set(translated), set(localized))
+                for key, node in localized.items():
+                    expected = sorted(re.findall(r"%\d+\$[ds]", node.text or ""))
+                    actual = sorted(re.findall(r"%\d+\$[ds]", translated[key].text or ""))
+                    self.assertEqual(expected, actual, f"{directory.name}/{key}")
+                    self.assertTrue((translated[key].text or "").strip())
 
 
 if __name__ == '__main__':

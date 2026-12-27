@@ -1,0 +1,16 @@
+<resources>
+    <string name="converter_title">コンバーター</string>
+    <string name="converter_subtitle">オーディオを必要な形式に。</string>
+    <string name="source_files">オーディオファイル</string>
+    <string name="choose_audio">オーディオファイルを追加</string>
+    <string name="clear_selection">選択を解除</string>
+    <string name="remove">削除</string>
+    <string name="cancel">キャンセル</string>
+    <string name="cancel_job">変換をキャンセルしますか？</string>
+    <string name="keep_working">変換を続ける</string>
+    <string name="converting">変換中</string>
+    <string name="failed">失敗</string>
+    <string name="untitled">オーディオファイル</string>
+    <string name="local_only_rejected">%1$d 件のファイルをスキップしました。この端末内の音声を選択してください。</string>
+    <string name="offline_footer">端末内で変換 · アカウント不要 · アップロードなし</string>
+</resources>
