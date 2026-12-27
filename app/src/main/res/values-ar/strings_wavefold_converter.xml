@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">تحويل الصوت</string>
+    <string name="wavefold_convert_track_count">المقاطع المحددة: %1$d</string>
+    <string name="wavefold_convert_format">تنسيق الإخراج</string>
+    <string name="wavefold_convert_mp3_note">يستخدم MP3 ضغطًا مع فقدان البيانات. ‏320 kbps هو أعلى معدل بت قياسي؛ قد تنخفض معدلات أخذ العينات العالية.</string>
+    <string name="wavefold_convert_flac_note">يحفظ FLAC الصوت المفكوك دون ضغط مع فقدان البيانات. لا يستعيد البيانات المفقودة في MP3.</string>
+    <string name="wavefold_convert_preserve">تبقى الملفات الأصلية دون تغيير. تُحفظ الوسوم والأغلفة المتوافقة؛ قد لا تنتقل بيانات التعريف الخاصة بالتنسيق.</string>
+    <string name="wavefold_convert_choose_folder">اختيار مجلد والتحويل</string>
+    <string name="wavefold_convert_unavailable">المحول غير متاح على هذا الجهاز.</string>
+    <string name="wavefold_convert_cancelled">أُلغي التحويل. تم الاحتفاظ بالملفات المكتملة.</string>
+    <string name="wavefold_convert_result">تم حفظ %1$d من %2$d تمت معالجتها</string>
+    <string name="wavefold_convert_same_format">بالتنسيق نفسه بالفعل</string>
+    <string name="wavefold_convert_unsupported">تنسيق صوت أو قنوات غير مدعومة</string>
+</resources>

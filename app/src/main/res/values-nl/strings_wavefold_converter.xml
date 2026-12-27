@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Audio converteren</string>
+    <string name="wavefold_convert_track_count">Geselecteerde nummers: %1$d</string>
+    <string name="wavefold_convert_format">Uitvoerformaat</string>
+    <string name="wavefold_convert_mp3_note">MP3 gebruikt compressie met verlies. 320 kbps is de hoogste standaardbitrate; hoge samplefrequenties kunnen worden verlaagd.</string>
+    <string name="wavefold_convert_flac_note">FLAC bewaart gedecodeerde audio zonder verliescompressie. Verlies uit MP3 wordt niet hersteld.</string>
+    <string name="wavefold_convert_preserve">Originelen blijven intact. Compatibele tags en hoezen worden bewaard; formatspecifieke metadata worden mogelijk niet overgedragen.</string>
+    <string name="wavefold_convert_choose_folder">Map kiezen en converteren</string>
+    <string name="wavefold_convert_unavailable">Converter niet beschikbaar op dit apparaat.</string>
+    <string name="wavefold_convert_cancelled">Conversie geannuleerd. Voltooide bestanden zijn behouden.</string>
+    <string name="wavefold_convert_result">Opgeslagen: %1$d van %2$d verwerkt</string>
+    <string name="wavefold_convert_same_format">Al in dit formaat</string>
+    <string name="wavefold_convert_unsupported">Niet-ondersteund audioformaat of kanalen</string>
+</resources>

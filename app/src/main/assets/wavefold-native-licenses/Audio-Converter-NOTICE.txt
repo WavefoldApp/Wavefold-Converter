@@ -1,0 +1,12 @@
+Wavefold local audio converter
+FFmpeg 8.0.4 (FFmpeg developers, https://ffmpeg.org/)
+Configured with --enable-gpl --enable-version3; GPL version 3.
+LAME 3.100 (LAME developers, https://lame.sourceforge.io/)
+Distributed under the GNU Library General Public License, version 2, as supplied
+in the upstream source package.
+
+Corresponding source, exact source hashes and build instructions:
+https://github.com/WavefoldApp/Wavefold-Converter/tree/dev/native/converter
+https://ffmpeg.org/releases/ffmpeg-8.0.4.tar.xz
+https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz
+License texts are bundled beside this file.

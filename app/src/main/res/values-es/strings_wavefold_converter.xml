@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Convertir audio</string>
+    <string name="wavefold_convert_track_count">Pistas seleccionadas: %1$d</string>
+    <string name="wavefold_convert_format">Formato de salida</string>
+    <string name="wavefold_convert_mp3_note">MP3 emplea compresión con pérdida. 320 kbps es la tasa estándar máxima; las frecuencias altas pueden reducirse.</string>
+    <string name="wavefold_convert_flac_note">FLAC guarda el audio decodificado sin compresión con pérdida. No restaura información perdida en MP3.</string>
+    <string name="wavefold_convert_preserve">Los originales no se modifican. Se conservan las etiquetas y portadas compatibles; algunos metadatos específicos pueden no transferirse.</string>
+    <string name="wavefold_convert_choose_folder">Elegir carpeta y convertir</string>
+    <string name="wavefold_convert_unavailable">Conversor no disponible en este dispositivo.</string>
+    <string name="wavefold_convert_cancelled">Conversión cancelada. Se conservan los archivos completados.</string>
+    <string name="wavefold_convert_result">Guardadas: %1$d de %2$d procesadas</string>
+    <string name="wavefold_convert_same_format">Ya está en este formato</string>
+    <string name="wavefold_convert_unsupported">Formato de audio o canales no compatibles</string>
+</resources>

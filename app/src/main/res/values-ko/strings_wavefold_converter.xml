@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">오디오 변환</string>
+    <string name="wavefold_convert_track_count">선택한 곡: %1$d</string>
+    <string name="wavefold_convert_format">출력 형식</string>
+    <string name="wavefold_convert_mp3_note">MP3는 손실 압축을 사용합니다. 320 kbps는 표준 최대 비트레이트이며 높은 샘플링 레이트는 낮아질 수 있습니다.</string>
+    <string name="wavefold_convert_flac_note">FLAC은 디코딩된 오디오를 손실 압축 없이 저장합니다. MP3에서 손실된 정보를 복원할 수 없습니다.</string>
+    <string name="wavefold_convert_preserve">원본은 변경되지 않습니다. 호환되는 태그와 커버는 유지되며 형식별 메타데이터는 전송되지 않을 수 있습니다.</string>
+    <string name="wavefold_convert_choose_folder">폴더 선택 및 변환</string>
+    <string name="wavefold_convert_unavailable">이 기기에서 변환기를 사용할 수 없습니다.</string>
+    <string name="wavefold_convert_cancelled">변환이 취소되었습니다. 완료된 파일은 유지됩니다.</string>
+    <string name="wavefold_convert_result">저장: 처리한 %2$d개 중 %1$d개</string>
+    <string name="wavefold_convert_same_format">이미 이 형식입니다</string>
+    <string name="wavefold_convert_unsupported">지원되지 않는 오디오 형식 또는 채널</string>
+</resources>

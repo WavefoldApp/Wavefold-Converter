@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Sesi dönüştür</string>
+    <string name="wavefold_convert_track_count">Seçilen parçalar: %1$d</string>
+    <string name="wavefold_convert_format">Çıkış biçimi</string>
+    <string name="wavefold_convert_mp3_note">MP3 kayıplı sıkıştırma kullanır. 320 kbps en yüksek standart bit hızıdır; yüksek örnekleme hızları düşürülebilir.</string>
+    <string name="wavefold_convert_flac_note">FLAC çözülen sesi kayıplı sıkıştırma olmadan saklar. MP3 ile kaybolan bilgileri geri getirmez.</string>
+    <string name="wavefold_convert_preserve">Orijinal dosyalar değişmez. Uyumlu etiketler ve kapaklar korunur; biçime özgü meta veriler aktarılmayabilir.</string>
+    <string name="wavefold_convert_choose_folder">Klasör seç ve dönüştür</string>
+    <string name="wavefold_convert_unavailable">Dönüştürücü bu cihazda kullanılamıyor.</string>
+    <string name="wavefold_convert_cancelled">Dönüştürme iptal edildi. Tamamlanan dosyalar korundu.</string>
+    <string name="wavefold_convert_result">Kaydedilen: %1$d / %2$d işlenen</string>
+    <string name="wavefold_convert_same_format">Zaten bu biçimde</string>
+    <string name="wavefold_convert_unsupported">Desteklenmeyen ses biçimi veya kanallar</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Конвертувати аудіо</string>
+    <string name="wavefold_convert_track_count">Вибрано треків: %1$d</string>
+    <string name="wavefold_convert_format">Вихідний формат</string>
+    <string name="wavefold_convert_mp3_note">MP3 використовує стиснення з втратами. 320 кбіт/с — максимальний стандартний бітрейт; високі частоти можуть бути зменшені.</string>
+    <string name="wavefold_convert_flac_note">FLAC зберігає декодований звук без стиснення з втратами. Втрачені в MP3 дані не відновлюються.</string>
+    <string name="wavefold_convert_preserve">Оригінали не змінюються. Сумісні теги та обкладинки збережено; специфічні метадані можуть не переноситися.</string>
+    <string name="wavefold_convert_choose_folder">Вибрати папку та конвертувати</string>
+    <string name="wavefold_convert_unavailable">Конвертер недоступний на цьому пристрої.</string>
+    <string name="wavefold_convert_cancelled">Конвертацію скасовано. Готові файли збережено.</string>
+    <string name="wavefold_convert_result">Збережено: %1$d з %2$d оброблених</string>
+    <string name="wavefold_convert_same_format">Уже в цьому форматі</string>
+    <string name="wavefold_convert_unsupported">Непідтримуваний формат аудіо або канали</string>
+</resources>

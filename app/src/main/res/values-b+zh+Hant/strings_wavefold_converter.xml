@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">轉換音訊</string>
+    <string name="wavefold_convert_track_count">已選曲目：%1$d</string>
+    <string name="wavefold_convert_format">輸出格式</string>
+    <string name="wavefold_convert_mp3_note">MP3 使用失真壓縮。320 kbps 是最高標準位元率；高取樣率可能降低。</string>
+    <string name="wavefold_convert_flac_note">FLAC 無失真儲存解碼後的音訊，無法還原 MP3 已遺失的資訊。</string>
+    <string name="wavefold_convert_preserve">原始檔案不變。保留相容標籤與內嵌封面；格式專屬中繼資料可能無法轉換。</string>
+    <string name="wavefold_convert_choose_folder">選擇資料夾並轉換</string>
+    <string name="wavefold_convert_unavailable">此裝置無法使用轉換器。</string>
+    <string name="wavefold_convert_cancelled">已取消轉換；已完成的檔案會保留。</string>
+    <string name="wavefold_convert_result">已儲存：已處理 %2$d 首中的 %1$d 首</string>
+    <string name="wavefold_convert_same_format">已是此格式</string>
+    <string name="wavefold_convert_unsupported">不支援的音訊格式或聲道</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Chuyển đổi âm thanh</string>
+    <string name="wavefold_convert_track_count">Bản nhạc đã chọn: %1$d</string>
+    <string name="wavefold_convert_format">Định dạng đầu ra</string>
+    <string name="wavefold_convert_mp3_note">MP3 dùng nén mất dữ liệu. 320 kbps là tốc độ bit chuẩn cao nhất; tần số lấy mẫu cao có thể giảm.</string>
+    <string name="wavefold_convert_flac_note">FLAC lưu âm thanh đã giải mã mà không nén mất dữ liệu. Không thể khôi phục dữ liệu đã mất trong MP3.</string>
+    <string name="wavefold_convert_preserve">Tệp gốc không thay đổi. Thẻ và ảnh bìa tương thích được giữ lại; siêu dữ liệu riêng của định dạng có thể không được chuyển.</string>
+    <string name="wavefold_convert_choose_folder">Chọn thư mục và chuyển đổi</string>
+    <string name="wavefold_convert_unavailable">Trình chuyển đổi không khả dụng trên thiết bị này.</string>
+    <string name="wavefold_convert_cancelled">Đã hủy chuyển đổi. Các tệp đã hoàn thành được giữ lại.</string>
+    <string name="wavefold_convert_result">Đã lưu: %1$d trong %2$d đã xử lý</string>
+    <string name="wavefold_convert_same_format">Đã ở định dạng này</string>
+    <string name="wavefold_convert_unsupported">Định dạng hoặc kênh âm thanh không được hỗ trợ</string>
+</resources>

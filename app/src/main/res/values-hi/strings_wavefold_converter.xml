@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">ऑडियो बदलें</string>
+    <string name="wavefold_convert_track_count">चुने गए ट्रैक: %1$d</string>
+    <string name="wavefold_convert_format">आउटपुट फ़ॉर्मेट</string>
+    <string name="wavefold_convert_mp3_note">MP3 में लॉसी कम्प्रेशन होता है। 320 kbps अधिकतम मानक बिटरेट है; ऊँची सैंपल दर कम हो सकती है।</string>
+    <string name="wavefold_convert_flac_note">FLAC डिकोड किया गया ऑडियो बिना लॉसी कम्प्रेशन के रखता है। MP3 में खोई जानकारी वापस नहीं आती।</string>
+    <string name="wavefold_convert_preserve">मूल फ़ाइलें नहीं बदलतीं। संगत टैग और कवर सुरक्षित रहते हैं; फ़ॉर्मेट-विशिष्ट मेटाडेटा शायद न आए।</string>
+    <string name="wavefold_convert_choose_folder">फ़ोल्डर चुनें और बदलें</string>
+    <string name="wavefold_convert_unavailable">इस डिवाइस पर कन्वर्टर उपलब्ध नहीं है।</string>
+    <string name="wavefold_convert_cancelled">बदलाव रद्द किया। पूरी हुई फ़ाइलें सुरक्षित रखी गईं।</string>
+    <string name="wavefold_convert_result">सहेजी गईं: %1$d / %2$d प्रोसेस की गईं</string>
+    <string name="wavefold_convert_same_format">पहले से इस फ़ॉर्मेट में</string>
+    <string name="wavefold_convert_unsupported">असमर्थित ऑडियो फ़ॉर्मेट या चैनल</string>
+</resources>

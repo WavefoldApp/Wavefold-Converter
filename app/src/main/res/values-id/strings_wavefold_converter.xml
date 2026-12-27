@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Konversi audio</string>
+    <string name="wavefold_convert_track_count">Trek dipilih: %1$d</string>
+    <string name="wavefold_convert_format">Format keluaran</string>
+    <string name="wavefold_convert_mp3_note">MP3 memakai kompresi lossy. 320 kbps adalah bitrate standar tertinggi; laju sampel tinggi dapat dikurangi.</string>
+    <string name="wavefold_convert_flac_note">FLAC menyimpan audio yang didekode tanpa kompresi lossy. Informasi yang hilang di MP3 tidak dapat dipulihkan.</string>
+    <string name="wavefold_convert_preserve">File asli tetap utuh. Tag dan sampul yang kompatibel dipertahankan; metadata khusus format mungkin tidak ditransfer.</string>
+    <string name="wavefold_convert_choose_folder">Pilih folder dan konversi</string>
+    <string name="wavefold_convert_unavailable">Konverter tidak tersedia di perangkat ini.</string>
+    <string name="wavefold_convert_cancelled">Konversi dibatalkan. File yang selesai tetap disimpan.</string>
+    <string name="wavefold_convert_result">Tersimpan: %1$d dari %2$d diproses</string>
+    <string name="wavefold_convert_same_format">Sudah dalam format ini</string>
+    <string name="wavefold_convert_unsupported">Format atau kanal audio tidak didukung</string>
+</resources>

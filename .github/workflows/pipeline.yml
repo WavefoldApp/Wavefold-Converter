@@ -1,0 +1,47 @@
+name: Converter CI
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: converter-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  resources:
+    name: Launcher resources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: python3 .github/scripts/test_launcher.py
+  android:
+    name: Android build and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Install SDK
+        run: bash .github/scripts/setup_android_cli.sh
+      - name: Verify project
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --build-cache --max-workers=3
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: converter-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  codec:
+    name: Codec and metadata fixtures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python3 native/converter/test-fixtures.py

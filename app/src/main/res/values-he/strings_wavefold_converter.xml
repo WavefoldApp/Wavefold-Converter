@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">המרת שמע</string>
+    <string name="wavefold_convert_track_count">רצועות שנבחרו: %1$d</string>
+    <string name="wavefold_convert_format">פורמט פלט</string>
+    <string name="wavefold_convert_mp3_note">MP3 משתמש בדחיסה מאבדת מידע. 320 קביט לשנייה הוא קצב הסיביות התקני הגבוה ביותר; קצב דגימה גבוה עשוי לרדת.</string>
+    <string name="wavefold_convert_flac_note">FLAC שומר שמע מפוענח ללא דחיסה מאבדת מידע. הוא אינו משחזר מידע שאבד ב-MP3.</string>
+    <string name="wavefold_convert_preserve">קובצי המקור אינם משתנים. תגיות ועטיפות תואמות נשמרות; ייתכן שמטא-נתונים ייחודיים לפורמט לא יועברו.</string>
+    <string name="wavefold_convert_choose_folder">בחירת תיקייה והמרה</string>
+    <string name="wavefold_convert_unavailable">הממיר אינו זמין במכשיר הזה.</string>
+    <string name="wavefold_convert_cancelled">ההמרה בוטלה. הקבצים שהושלמו נשמרו.</string>
+    <string name="wavefold_convert_result">נשמרו: %1$d מתוך %2$d שעובדו</string>
+    <string name="wavefold_convert_same_format">כבר בפורמט הזה</string>
+    <string name="wavefold_convert_unsupported">פורמט שמע או ערוצים שאינם נתמכים</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">แปลงเสียง</string>
+    <string name="wavefold_convert_track_count">แทร็กที่เลือก: %1$d</string>
+    <string name="wavefold_convert_format">รูปแบบเอาต์พุต</string>
+    <string name="wavefold_convert_mp3_note">MP3 ใช้การบีบอัดแบบสูญเสียข้อมูล 320 kbps คือบิตเรตมาตรฐานสูงสุด อัตราสุ่มตัวอย่างสูงอาจลดลง</string>
+    <string name="wavefold_convert_flac_note">FLAC เก็บเสียงที่ถอดรหัสโดยไม่บีบอัดแบบสูญเสียข้อมูล ไม่สามารถกู้ข้อมูลที่สูญเสียใน MP3 ได้</string>
+    <string name="wavefold_convert_preserve">ไฟล์ต้นฉบับไม่เปลี่ยนแปลง เก็บแท็กและภาพปกที่รองรับไว้ ข้อมูลเฉพาะรูปแบบบางอย่างอาจไม่ถูกถ่ายโอน</string>
+    <string name="wavefold_convert_choose_folder">เลือกโฟลเดอร์และแปลง</string>
+    <string name="wavefold_convert_unavailable">ไม่สามารถใช้ตัวแปลงบนอุปกรณ์นี้ได้</string>
+    <string name="wavefold_convert_cancelled">ยกเลิกการแปลงแล้ว เก็บไฟล์ที่เสร็จแล้วไว้</string>
+    <string name="wavefold_convert_result">บันทึกแล้ว: %1$d จาก %2$d ที่ประมวลผล</string>
+    <string name="wavefold_convert_same_format">อยู่ในรูปแบบนี้แล้ว</string>
+    <string name="wavefold_convert_unsupported">ไม่รองรับรูปแบบเสียงหรือช่องสัญญาณ</string>
+</resources>

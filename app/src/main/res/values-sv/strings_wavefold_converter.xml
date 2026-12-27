@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">Konvertera ljud</string>
+    <string name="wavefold_convert_track_count">Valda spår: %1$d</string>
+    <string name="wavefold_convert_format">Utdataformat</string>
+    <string name="wavefold_convert_mp3_note">MP3 använder destruktiv komprimering. 320 kbps är högsta standardbithastighet; höga samplingsfrekvenser kan sänkas.</string>
+    <string name="wavefold_convert_flac_note">FLAC lagrar avkodat ljud utan destruktiv komprimering. Förlorad MP3-information kan inte återställas.</string>
+    <string name="wavefold_convert_preserve">Originalen ändras inte. Kompatibla taggar och omslag bevaras; formatspecifika metadata kanske inte överförs.</string>
+    <string name="wavefold_convert_choose_folder">Välj mapp och konvertera</string>
+    <string name="wavefold_convert_unavailable">Konverteraren är inte tillgänglig på enheten.</string>
+    <string name="wavefold_convert_cancelled">Konverteringen avbröts. Färdiga filer behölls.</string>
+    <string name="wavefold_convert_result">Sparade: %1$d av %2$d bearbetade</string>
+    <string name="wavefold_convert_same_format">Redan i detta format</string>
+    <string name="wavefold_convert_unsupported">Ljudformat eller kanaler stöds inte</string>
+</resources>

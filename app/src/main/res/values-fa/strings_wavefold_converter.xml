@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">تبدیل صدا</string>
+    <string name="wavefold_convert_track_count">قطعه‌های انتخاب‌شده: %1$d</string>
+    <string name="wavefold_convert_format">قالب خروجی</string>
+    <string name="wavefold_convert_mp3_note">MP3 از فشرده‌سازی با اتلاف استفاده می‌کند. ۳۲۰ کیلوبیت‌برثانیه بالاترین نرخ استاندارد است؛ نرخ نمونه‌برداری بالا ممکن است کاهش یابد.</string>
+    <string name="wavefold_convert_flac_note">FLAC صدای رمزگشایی‌شده را بدون فشرده‌سازی با اتلاف ذخیره می‌کند. اطلاعات از دست رفته در MP3 بازنمی‌گردد.</string>
+    <string name="wavefold_convert_preserve">فایل‌های اصلی دست‌نخورده می‌مانند. برچسب‌ها و جلدهای سازگار حفظ می‌شوند؛ فرادادهٔ خاص قالب ممکن است منتقل نشود.</string>
+    <string name="wavefold_convert_choose_folder">انتخاب پوشه و تبدیل</string>
+    <string name="wavefold_convert_unavailable">مبدل در این دستگاه در دسترس نیست.</string>
+    <string name="wavefold_convert_cancelled">تبدیل لغو شد. فایل‌های کامل‌شده حفظ شدند.</string>
+    <string name="wavefold_convert_result">ذخیره‌شده: %1$d از %2$d پردازش‌شده</string>
+    <string name="wavefold_convert_same_format">از قبل در این قالب است</string>
+    <string name="wavefold_convert_unsupported">قالب یا کانال صوتی پشتیبانی نمی‌شود</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wavefold_convert_audio">音声を変換</string>
+    <string name="wavefold_convert_track_count">選択した曲：%1$d</string>
+    <string name="wavefold_convert_format">出力形式</string>
+    <string name="wavefold_convert_mp3_note">MP3 は非可逆圧縮です。320 kbps は標準の最大ビットレートで、高いサンプルレートは下がる場合があります。</string>
+    <string name="wavefold_convert_flac_note">FLAC はデコードした音声を非可逆圧縮せず保存します。MP3 で失われた情報は復元できません。</string>
+    <string name="wavefold_convert_preserve">元のファイルは変更されません。互換性のあるタグと埋め込みカバーは保持されますが、形式固有のメタデータは転送できない場合があります。</string>
+    <string name="wavefold_convert_choose_folder">フォルダーを選択して変換</string>
+    <string name="wavefold_convert_unavailable">この端末ではコンバーターを利用できません。</string>
+    <string name="wavefold_convert_cancelled">変換をキャンセルしました。完了したファイルは保持されます。</string>
+    <string name="wavefold_convert_result">保存：処理済み %2$d 曲中 %1$d 曲</string>
+    <string name="wavefold_convert_same_format">すでにこの形式です</string>
+    <string name="wavefold_convert_unsupported">対応していない音声形式またはチャンネル</string>
+</resources>

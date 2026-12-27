@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Wavefold Converter</string>
+    <string name="converter_title">Conversor</string>
+    <string name="converter_subtitle">Seu áudio, no formato que você precisa.</string>
+    <string name="source_files">Arquivos de áudio</string>
+    <string name="choose_audio">Adicionar arquivos de áudio</string>
+    <string name="clear_selection">Limpar seleção</string>
+    <string name="remove">Remover</string>
+    <string name="cancel">Cancelar</string>
+    <string name="cancel_job">Cancelar conversão?</string>
+    <string name="keep_working">Continuar conversão</string>
+    <string name="converting">Convertendo</string>
+    <string name="failed">Falhou</string>
+    <string name="untitled">Arquivo de áudio</string>
+    <string name="local_only_rejected">%1$d arquivos ignorados: escolha áudios armazenados no dispositivo.</string>
+    <string name="offline_footer">Conversão local · Sem conta · Sem envios</string>
+</resources>
