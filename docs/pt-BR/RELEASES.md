@@ -9,7 +9,7 @@ do player Wavefold.
 
 Pushes nas duas branches e pull requests para qualquer uma delas executam
 o mesmo pipeline CI, sem credenciais de assinatura. São verificados ícones,
-traduções e placeholders, política de release/pipeline, testes e lint das duas
+traduções e placeholders, política de release/pipeline, testes unitários compartilhados e lint das duas
 variantes Android, assinatura do APK, versão exata, permissões locais e ABIs
 do conversor nativo. Os testes de codec usam conversões MP3/FLAC sintéticas
 com metadados e capas. Cada execução também verifica a assinatura de release

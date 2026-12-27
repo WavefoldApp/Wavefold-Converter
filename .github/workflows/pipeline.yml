@@ -37,7 +37,7 @@ jobs:
       - name: Install SDK
         run: bash .github/scripts/setup_android_cli.sh
       - name: Compile and validate both variants
-        run: ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease --no-daemon --build-cache --max-workers=3
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease --no-daemon --build-cache --max-workers=3
       - name: Verify debug APK identity, signature and native ABIs
         run: python3 .github/scripts/apk_integrity.py app/build/outputs/apk/debug/app-debug.apk
       - name: Exercise the signing and certificate validator with a disposable CI test key

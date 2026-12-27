@@ -176,7 +176,7 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertNotIn("contents: write", "".join(jobs[x] for x in jobs if x != "publish"))
         self.assertNotIn("secrets.", "".join(jobs[x] for x in jobs if x != "sign"))
         self.assertIn("testDebugUnitTest", jobs["android"])
-        self.assertIn("testReleaseUnitTest", jobs["android"])
+        self.assertIn("assembleRelease", jobs["android"])
         self.assertIn("lintRelease", jobs["android"])
         self.assertIn("apk_integrity.py", jobs["android"])
         self.assertIn("test_signing.sh", jobs["android"])

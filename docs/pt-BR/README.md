@@ -26,7 +26,7 @@ As conversões em andamento pertencem ao serviço, não à tela. Encerramento fo
 JDK 21, Android SDK 37 e Gradle Wrapper:
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 python3 native/converter/test-fixtures.py
 ```

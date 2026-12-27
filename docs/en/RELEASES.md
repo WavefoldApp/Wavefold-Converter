@@ -9,7 +9,7 @@ package and signing identity; never reuse the Wavefold player key.
 Pushes to either branch and pull requests targeting either branch run the
 same CI pipeline without signing credentials. Checks cover launcher icons,
 every locale and its format placeholders, pipeline/release policy, both build
-variants' unit tests and lint, packaged APK signatures, exact app version,
+variants' lint and shared unit tests, packaged APK signatures, exact app version,
 local-only permissions and native converter ABIs. The codec job runs synthetic
 MP3/FLAC conversions and metadata/artwork preservation fixtures. Every Android
 job also tests the real signing path with a newly generated disposable key,
