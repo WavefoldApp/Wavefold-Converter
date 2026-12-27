@@ -1,0 +1,25 @@
+version: 2
+updates:
+  # The default branch owns this config; dependency pull requests target development.
+  - package-ecosystem: gradle
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      gradle-compatible-updates:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions-compatible-updates:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(ci)"
