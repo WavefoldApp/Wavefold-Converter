@@ -9,4 +9,6 @@
     <string name="theme_dark">Donker</string>
     <string name="settings_title">Instellingen</string>
     <string name="about_title">Over de app</string>
+    <string name="destination_local_folder">Lokale map</string>
+    <string name="destination_change_folder">Map wijzigen</string>
 </resources>

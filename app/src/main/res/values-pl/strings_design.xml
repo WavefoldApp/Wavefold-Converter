@@ -9,4 +9,6 @@
     <string name="theme_dark">Ciemny</string>
     <string name="settings_title">Ustawienia</string>
     <string name="about_title">O aplikacji</string>
+    <string name="destination_local_folder">Folder lokalny</string>
+    <string name="destination_change_folder">Zmień folder</string>
 </resources>

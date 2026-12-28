@@ -33,7 +33,7 @@ def convert(source, dest, bitrate="320k", *, old=False, direct=False):
     args = [converter, "-nostdin", "-max_alloc", "134217728", "-hide_banner", "-loglevel", "error",
             "-nostats", "-progress", "pipe:1"]
     if not old:
-        args += ["-filter_threads", "1"]
+        args += ["-stats_period", "0.15", "-filter_threads", "1"]
     encoding = (["-c:a", "libmp3lame", "-b:a", bitrate, "-compression_level", "0", "-id3v2_version", "4"]
                 if output_format == "mp3" else
                 ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
@@ -42,7 +42,8 @@ def convert(source, dest, bitrate="320k", *, old=False, direct=False):
             "-c:v", "copy", "-disposition:v", "attached_pic"] + encoding + [
                 "-threads", "2", "-f", output_format, "-y", str(dest)]
     def convert_input(path):
-        run(*args, "-threads", "2", "-f", source.suffix[1:], "-i", path, *tail)
+        report = run(*args, "-threads", "2", "-f", source.suffix[1:], "-i", path, *tail)
+        assert b"progress=end" in report and b"out_time_us=" in report, "Expected real encoder progress"
     if direct:
         # Linux analog of the optional Android read-only descriptor path.
         # A provider/platform that denies reopening the fd must use the normal staged path.

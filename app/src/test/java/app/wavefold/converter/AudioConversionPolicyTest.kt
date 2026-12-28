@@ -40,6 +40,7 @@ class AudioConversionPolicyTest {
         assertEquals("320k", argv[argv.indexOf("-b:a") + 1])
         assertEquals("0", argv[argv.indexOf("-compression_level") + 1])
         assertEquals("1", argv[argv.indexOf("-filter_threads") + 1])
+        assertEquals("0.15", argv[argv.indexOf("-stats_period") + 1])
         assertTrue(argv.contains("/input with spaces; a.flac"))
         assertEquals("copy", argv[argv.indexOf("-c:v") + 1])
         assertEquals("0", argv[argv.indexOf("-map_metadata") + 1])

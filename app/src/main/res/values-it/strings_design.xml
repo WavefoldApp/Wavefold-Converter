@@ -9,4 +9,6 @@
     <string name="theme_dark">Scuro</string>
     <string name="settings_title">Impostazioni</string>
     <string name="about_title">Informazioni</string>
+    <string name="destination_local_folder">Cartella locale</string>
+    <string name="destination_change_folder">Cambia cartella</string>
 </resources>

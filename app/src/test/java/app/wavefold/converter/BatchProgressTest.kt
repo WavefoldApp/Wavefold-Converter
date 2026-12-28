@@ -14,6 +14,32 @@ class BatchProgressTest {
         LocalAudioConverter.Result(track, state)
     private fun close(expected: Float, actual: Float) = assertEquals(expected, actual, 0.000001f)
 
+    @Test fun cachedProgressDoesNotRescanTenThousandTracksOnEachTick() {
+        val source = (1..10_000).map { Track("Track $it", "content://media/$it") }
+        var reads = 0
+        val tracked = object : AbstractList<Track>() {
+            override val size = source.size
+            override fun get(index: Int): Track { reads++; return source[index] }
+        }
+        val cache = BatchProgress.Companion.Cache()
+        val active = source.last()
+        val initial = QueueSnapshot(tracks = tracked, running = true)
+        cache.from(initial)
+        val initialReads = reads
+        for (i in 1..1000) {
+            val fraction = i / 1000f
+            val actual = cache.from(initial.copy(current = LocalAudioConverter.Progress(1, source.size, active, fraction)))
+            assertEquals(active, actual.active)
+            close(fraction / 10_000, actual.fraction)
+        }
+        assertEquals(initialReads, reads)
+        val done = initial.copy(results = mapOf(active.localUri to result(active, LocalAudioConverter.State.SAVED)))
+        assertEquals(1, cache.from(done).saved)
+        assertEquals(0, cache.from(done.copy(tracks = emptyList())).saved)
+        assertEquals(1, cache.from(done).processed)
+        assertEquals(0, cache.from(initial).processed)
+    }
+
     @Test fun activeItemNeverCountsTwiceWhenResultArrives() {
         val converting = queue.copy(current = progress(first, .6f))
         val inProgress = BatchProgress.from(converting)

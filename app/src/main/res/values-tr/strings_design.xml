@@ -9,4 +9,6 @@
     <string name="theme_dark">Koyu</string>
     <string name="settings_title">Ayarlar</string>
     <string name="about_title">Hakkında</string>
+    <string name="destination_local_folder">Yerel klasör</string>
+    <string name="destination_change_folder">Klasörü değiştir</string>
 </resources>

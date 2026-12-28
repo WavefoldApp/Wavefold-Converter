@@ -59,11 +59,13 @@ internal object LocalAudioConverter {
             val batchDir = java.nio.file.Files.createTempDirectory(folder.toPath(), "job-").toFile()
             temp = batchDir
             val tracks = songs.distinctBy { it.localUri }
+            // One reusable buffer for the serial batch, avoiding per-track large allocations.
+            val copyBuffer = ByteArray(512 * 1024)
             for ((index, song) in tracks.withIndex()) {
                 coroutineContext.ensureActive()
                 onProgress(Progress(index + 1, tracks.size, song, 0f))
                 val result = try {
-                    convertOne(context, song, target, destination, organizeLibrary, batchDir) { value ->
+                    convertOne(context, song, target, destination, organizeLibrary, batchDir, copyBuffer) { value ->
                         onProgress(Progress(index + 1, tracks.size, song, value))
                     }
                 } catch (e: CancellationException) { throw e }
@@ -85,7 +87,7 @@ internal object LocalAudioConverter {
 
     private suspend fun convertOne(
         context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        organizeLibrary: Boolean, dir: File, progress: suspend (Float) -> Unit,
+        organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, progress: suspend (Float) -> Unit,
     ): Result {
         val uri = Uri.parse(song.localUri)
         if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
@@ -140,7 +142,7 @@ internal object LocalAudioConverter {
                 val input = cr.openInputStream(uri) ?: error("Cannot open local audio")
                 input.use { incoming ->
                     source.outputStream().use { staged ->
-                        copy(incoming, staged, dir) { count ->
+                        copy(incoming, staged, copyBuffer, dir) { count ->
                             if (size > 0) progress((count.toDouble() / size).toFloat().coerceIn(0f, 1f) * if (audio.format == target) 0.95f else 0.05f)
                         }
                     }
@@ -171,13 +173,15 @@ internal object LocalAudioConverter {
             coroutineContext.ensureActive()
             val folder = destination.folder(organizeLibrary,
                 originalMetadata.albumArtist, originalMetadata.artist, originalMetadata.album)
-            val (newUri, relativeName) = destination.create(folder, name, target)
+            val exportName = LibraryPathPolicy.exportName(organizeLibrary, name,
+                originalMetadata.title, originalMetadata.track, target)
+            val (newUri, relativeName) = destination.create(folder, exportName, target)
             created = newUri
             val outputSize = output.length()
             progress(0.95f)
             cr.openOutputStream(newUri, "w")?.use { destinationStream ->
                 output.inputStream().use { encoded ->
-                    copy(encoded, destinationStream) { count ->
+                    copy(encoded, destinationStream, copyBuffer) { count ->
                         progress(0.95f + (count.toDouble() / outputSize).toFloat().coerceIn(0f, 1f) * 0.04f)
                     }
                 }
@@ -234,9 +238,9 @@ internal object LocalAudioConverter {
     }
 
     private suspend fun copy(
-        input: InputStream, output: OutputStream, storage: File? = null, onBytes: (suspend (Long) -> Unit)? = null,
+        input: InputStream, output: OutputStream, buffer: ByteArray, storage: File? = null,
+        onBytes: (suspend (Long) -> Unit)? = null,
     ) {
-        val buffer = ByteArray(128 * 1024)
         var copied = 0L
         var nextStorageCheck = 0L
         var lastReport = System.nanoTime()
@@ -280,7 +284,7 @@ internal object LocalAudioConverter {
 
     private data class Metadata(
         val tags: Map<LocalMetadataEdit.Field, String>, val cover: ByteArray?,
-        val albumArtist: String?, val artist: String?, val album: String?,
+        val albumArtist: String?, val artist: String?, val album: String?, val title: String?, val track: String?,
     )
     private fun metadata(file: File): Metadata {
         val reader = MediaMetadataRetriever()
@@ -298,6 +302,8 @@ internal object LocalAudioConverter {
                 tags[LocalMetadataEdit.Field.ALBUM_ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 tags[LocalMetadataEdit.Field.ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
                 tags[LocalMetadataEdit.Field.ALBUM] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                tags[LocalMetadataEdit.Field.TITLE] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                tags[LocalMetadataEdit.Field.TRACK] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
             )
         } finally { reader.release() }
     }

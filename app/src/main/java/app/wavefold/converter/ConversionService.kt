@@ -22,14 +22,15 @@ class ConversionService : Service() {
     private var lastNotice = 0L
     private var lastFrame: NoticeFrame? = null
     private var pendingNotice: Job? = null
+    private val progressCache = BatchProgress.Companion.Cache()
 
     private data class NoticeFrame(
         val processed: Int, val total: Int, val percent: Int,
         val activeUri: String?, val activeTitle: String?, val activePercent: Int,
     ) {
         companion object {
-            fun from(snapshot: QueueSnapshot): NoticeFrame {
-                val p = BatchProgress.from(snapshot)
+            fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
+                val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
                     p.active?.localUri, p.active?.title, p.activePercent)
             }
@@ -61,7 +62,7 @@ class ConversionService : Service() {
         }
         ConversionSession.pending = null
         try {
-            val frame = NoticeFrame.from(ConversionSession.state.value)
+            val frame = NoticeFrame.from(ConversionSession.state.value, progressCache)
             val initial = notification(frame)
             if (Build.VERSION.SDK_INT >= 35)
                 startForeground(NOTICE, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
@@ -153,7 +154,7 @@ class ConversionService : Service() {
     private fun refreshNotice(force: Boolean = false) {
         val snapshot = ConversionSession.state.value
         if (!snapshot.running) return
-        val frame = NoticeFrame.from(snapshot)
+        val frame = NoticeFrame.from(snapshot, progressCache)
         if (frame == lastFrame && !force) return
         val now = SystemClock.elapsedRealtime()
         val boundary = frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri

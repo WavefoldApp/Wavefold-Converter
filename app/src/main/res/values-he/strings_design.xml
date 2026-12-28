@@ -9,4 +9,6 @@
     <string name="theme_dark">כהה</string>
     <string name="settings_title">הגדרות</string>
     <string name="about_title">אודות</string>
+    <string name="destination_local_folder">תיקייה מקומית</string>
+    <string name="destination_change_folder">שינוי תיקייה</string>
 </resources>

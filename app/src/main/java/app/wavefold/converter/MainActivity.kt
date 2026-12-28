@@ -18,6 +18,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -33,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -44,6 +50,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -78,6 +86,7 @@ internal enum class Page {
     val tab: Page get() = if (this == ABOUT || this == UPDATES) SETTINGS else this
     val isSettingsDetail: Boolean get() = this == ABOUT || this == UPDATES
     val showsConversionActions: Boolean get() = tab != SETTINGS
+    fun showsPrimaryAction(running: Boolean): Boolean = this == CONVERTER || (this == QUEUE && running)
 
     companion object {
         val tabs = listOf(CONVERTER, QUEUE, SETTINGS)
@@ -127,6 +136,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val context = LocalContext.current
     val updates by AppUpdates.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(Page.CONVERTER) }
+    // Keep each section independent across navigation, recomposition and activity recreation.
+    var queueExpanded by rememberSaveable { mutableStateOf(true) }
+    var convertedExpanded by rememberSaveable { mutableStateOf(true) }
     BackHandler(enabled = page.isSettingsDetail) { page = Page.SETTINGS }
     var organize by rememberSaveable { mutableStateOf(false) }
     var pickedMode by rememberSaveable { mutableStateOf(false) }
@@ -153,7 +165,8 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             Action(stringResource(R.string.cancel), primary = false) { askCancel = false; vm.cancel() }
         }
     }
-    val batch = BatchProgress.from(s)
+    val progressCache = remember { BatchProgress.Companion.Cache() }
+    val batch = progressCache.from(s)
     val groups = remember(s.tracks, s.results, s.running, s.cancelled, s.error) {
         s.tracks.groupBy {
             when (s.phase(it)) {
@@ -210,7 +223,6 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         }
                         if (s.loading) Progress(null)
                         if (s.tracks.isNotEmpty()) {
-                            Action(stringResource(R.string.nav_queue), primary = false) { page = Page.QUEUE }
                             if (!s.running) Action(stringResource(R.string.clear_selection), primary = false, enabled = !s.loading, onClick = vm::clear)
                         }
                     }
@@ -231,14 +243,14 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                 item {
                     CardBlock {
                         Heading(stringResource(R.string.destination_title))
-                        Choice(stringResource(R.string.destination_folder), !organize, !s.running, Modifier.fillMaxWidth()) { organize = false }
+                        Choice(stringResource(R.string.destination_local_folder), !organize, !s.running, Modifier.fillMaxWidth()) { organize = false }
                         Choice(stringResource(R.string.library_destination), organize, !s.running, Modifier.fillMaxWidth()) {
                             organize = true
                             if (destinations[true] == null) pickFolder(true)
                         }
                         if (organize) WaveText(stringResource(R.string.library_destination_hint), secondary = true, size = 13)
                         selected?.let { WaveText(it.label, color = c.primary, size = 13, maxLines = 3) }
-                        Action(stringResource(R.string.destination_folder), primary = false, enabled = !s.running) {
+                        Action(stringResource(if (selected == null) R.string.destination_folder else R.string.destination_change_folder), primary = false, enabled = !s.running) {
                             pickFolder(organize)
                         }
                     }
@@ -254,7 +266,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                                 WaveText(percent(batch.percent / 100f), size = 28, bold = true, modifier = Modifier.weight(1f))
                                 WaveText("${batch.processed} / ${batch.total}", secondary = true)
                             }
-                            Progress(batch.fraction, tall = true)
+                            Progress(batch.fraction, tall = true, active = s.running)
                             WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
                         } else WaveText(stringResource(R.string.queue_empty), secondary = true)
                     }
@@ -268,8 +280,24 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             if (page == Page.QUEUE) {
                 listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
                     if (tracks.isNotEmpty()) {
-                        item { SectionTitle(title, tracks.size) }
-                        items(tracks, key = { it.localUri }) { track ->
+                        val expanded = when (title) {
+                            R.string.queue_title -> queueExpanded
+                            R.string.queue_converted -> convertedExpanded
+                            else -> true
+                        }
+                        item(key = "queue-section-$title") {
+                            when (title) {
+                                R.string.queue_title -> ExpandableSectionTitle(title, tracks.size, queueExpanded) {
+                                    queueExpanded = !queueExpanded
+                                }
+                                R.string.queue_converted -> ExpandableSectionTitle(title, tracks.size, convertedExpanded) {
+                                    convertedExpanded = !convertedExpanded
+                                }
+                                else -> SectionTitle(title, tracks.size)
+                            }
+                        }
+                        // Keep the rows lazy, and leave conversion state untouched when hidden.
+                        if (expanded) items(tracks, key = { it.localUri }) { track ->
                             QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
                         }
                     }
@@ -290,25 +318,24 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                 }
                 item {
                     CardBlock {
-                        SettingsRow(stringResource(R.string.about_title), "info") { page = Page.ABOUT }
-                        Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.outline.copy(alpha = .25f)))
                         SettingsRow(stringResource(R.string.update_title), "update", updates.newest?.tag) { page = Page.UPDATES }
+                        Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.outline.copy(alpha = .25f)))
+                        SettingsRow(stringResource(R.string.about_title), "info") { page = Page.ABOUT }
                     }
                 }
             }
             if (page == Page.ABOUT) item { AboutCard(updates.installed) }
             if (page == Page.UPDATES) item { UpdatesCard(s.running) }
         }
-        if (page.showsConversionActions) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+        if (page.showsPrimaryAction(s.running)) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize) {
                 s.hasWorkFor(selected?.uri, organize)
             }
-            Action(stringResource(if (s.running) R.string.cancel else if (selected == null) R.string.destination_folder else R.string.wavefold_convert_audio),
-                enabled = s.running || selected == null || (!s.loading && hasWork && vm.available)) {
+            Action(stringResource(if (s.running) R.string.cancel else R.string.wavefold_convert_audio),
+                enabled = s.running || (selected != null && !s.loading && hasWork && vm.available)) {
                 if (s.running) askCancel = true
-                else if (selected == null) pickFolder(organize)
-                else {
+                else if (selected != null) {
                     pendingStartMode = organize
                     if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -357,7 +384,6 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val c = LocalPalette.current
     val requestNotice = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { AppUpdates.manual(context) }
     CardBlock {
-        Heading(stringResource(R.string.update_title))
         WaveText(stringResource(R.string.update_current, up.installed), secondary = true)
         up.newest?.let { offer ->
             WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
@@ -403,6 +429,21 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
 @Composable private fun Heading(text: String) = WaveText(text, size = 21, bold = true)
 @Composable private fun SectionTitle(res: Int, count: Int) =
     Heading("${stringResource(res)} · $count")
+
+@Composable private fun ExpandableSectionTitle(res: Int, count: Int, expanded: Boolean, toggle: () -> Unit) {
+    val c = LocalPalette.current
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, animationSpec = tween(180), label = "sectionChevron")
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(20.dp))
+        .background(c.surface).clickable(role = Role.Button, onClick = toggle)
+        .semantics {
+            if (expanded) collapse { toggle(); true } else expand { toggle(); true }
+        }.padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        WaveText("${stringResource(res)} · $count", Modifier.weight(1f), size = 21, bold = true)
+        Glyph("down", c.onSurfaceVariant, Modifier.size(20.dp).rotate(rotation))
+    }
+}
 
 @Composable private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
     val c = LocalPalette.current
@@ -454,15 +495,39 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
 }
 
 private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().format(value.coerceIn(0f, 1f).toDouble())
-@Composable private fun Progress(value: Float?, tall: Boolean = false) {
+@Composable private fun Progress(value: Float?, tall: Boolean = false, active: Boolean = false) {
     val c = LocalPalette.current
     val target = value?.coerceIn(0f, 1f) ?: 0f
-    val displayed by animateFloatAsState(target, animationSpec = tween(180), label = "conversionProgress")
+    val displayed by animateFloatAsState(target, animationSpec = tween(200), label = "conversionProgress")
     val semantics = if (value == null) Modifier.progressSemantics() else Modifier.progressSemantics(target)
+    // The moving highlight is clipped to the actual filled area. It never predicts progress.
+    // No repeating animation for waiting or completed rows.
+    val animate = value == null || active && target > 0f && target < 1f
+    val sweep = if (animate) {
+        val transition = rememberInfiniteTransition(label = "progressActivity")
+        transition.animateFloat(-.35f, 1.35f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "progressSweep")
+    } else null
+    val shape = RoundedCornerShape(10.dp)
     Box(Modifier.fillMaxWidth().height(if (tall) 9.dp else 5.dp).then(semantics)
-        .clip(RoundedCornerShape(10.dp)).background(c.surfaceVariant)) {
-        if (value != null) Box(Modifier.fillMaxHeight().fillMaxWidth(displayed.coerceIn(0f, 1f)).clip(RoundedCornerShape(10.dp)).background(c.primary))
-        else Box(Modifier.fillMaxHeight().fillMaxWidth(.18f).clip(RoundedCornerShape(10.dp)).background(c.primary))
+        .clip(shape).background(c.surfaceVariant)) {
+        if (value != null) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(displayed.coerceIn(0f, 1f)).clip(shape).background(c.primary)) {
+                if (sweep != null) Canvas(Modifier.matchParentSize()) {
+                    val center = size.width * sweep.value
+                    val span = size.width * .22f
+                    if (span > 0f) drawRect(Brush.horizontalGradient(
+                        listOf(Color.Transparent, c.onPrimary.copy(alpha = .24f), Color.Transparent),
+                        startX = center - span, endX = center + span))
+                }
+            }
+        } else if (sweep != null) {
+            Canvas(Modifier.matchParentSize()) {
+                val width = size.width * .24f
+                drawRoundRect(c.primary, topLeft = Offset(size.width * sweep.value, 0f),
+                    size = androidx.compose.ui.geometry.Size(width, size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            }
+        }
     }
 }
 
@@ -513,6 +578,7 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
                 drawArc(color, -55f, 305f, false, topLeft=Offset(w*.14f,h*.14f), size=androidx.compose.ui.geometry.Size(w*.72f,h*.72f),style=Stroke(line,cap=StrokeCap.Round))
                 l(.76f,.14f,.89f,.37f); l(.89f,.37f,.63f,.38f)
             }
+            "down" -> { l(.22f,.36f,.5f,.64f); l(.5f,.64f,.78f,.36f) }
             "plus" -> { l(.2f,.5f,.8f,.5f); l(.5f,.2f,.5f,.8f) }
             "check" -> { l(.18f,.47f,.42f,.72f); l(.42f,.72f,.84f,.28f) }
             "convert" -> { l(.15f,.32f,.85f,.32f); l(.70f,.17f,.85f,.32f); l(.85f,.32f,.70f,.47f); l(.85f,.68f,.15f,.68f); l(.30f,.53f,.15f,.68f); l(.15f,.68f,.30f,.83f) }
@@ -545,7 +611,7 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
                 WaveText(track.artist ?: stringResource(R.string.queue_unknown_artist), secondary = true, size = 14, maxLines = 2)
             }
         }
-        Progress(progress)
+        Progress(progress, active = phase == QueuePhase.CONVERTING)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WaveText(stateLabel, Modifier.weight(1f), size = 13, color = if (phase == QueuePhase.FAILED) c.error else c.onSurfaceVariant)
             if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)

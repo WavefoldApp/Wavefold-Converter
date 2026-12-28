@@ -9,4 +9,6 @@
     <string name="theme_dark">深色</string>
     <string name="settings_title">设置</string>
     <string name="about_title">关于</string>
+    <string name="destination_local_folder">本地文件夹</string>
+    <string name="destination_change_folder">更改文件夹</string>
 </resources>

@@ -9,4 +9,6 @@
     <string name="theme_dark">มืด</string>
     <string name="settings_title">การตั้งค่า</string>
     <string name="about_title">เกี่ยวกับแอป</string>
+    <string name="destination_local_folder">โฟลเดอร์ในเครื่อง</string>
+    <string name="destination_change_folder">เปลี่ยนโฟลเดอร์</string>
 </resources>

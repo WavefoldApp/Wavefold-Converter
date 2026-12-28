@@ -42,7 +42,7 @@ internal object AudioConversionPolicy {
             Format.FLAC -> listOf("-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-compression_level", "3")
         }
         return listOf(executable, "-nostdin", "-max_alloc", "134217728", "-hide_banner", "-loglevel", "error", "-nostats",
-            "-progress", "pipe:1", "-filter_threads", "1", "-threads", "2", "-f", from.extension, "-i", input,
+            "-stats_period", "0.15", "-progress", "pipe:1", "-filter_threads", "1", "-threads", "2", "-f", from.extension, "-i", input,
             "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0", "-map_metadata:s:a:0", "0:s:a:0",
             "-c:v", "copy", "-disposition:v", "attached_pic") + encoding +
             listOf("-threads", "2", "-f", to.extension, "-y", output)

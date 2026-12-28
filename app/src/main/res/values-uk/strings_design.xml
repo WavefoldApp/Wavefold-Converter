@@ -9,4 +9,6 @@
     <string name="theme_dark">Темна</string>
     <string name="settings_title">Налаштування</string>
     <string name="about_title">Про застосунок</string>
+    <string name="destination_local_folder">Локальна папка</string>
+    <string name="destination_change_folder">Змінити папку</string>
 </resources>

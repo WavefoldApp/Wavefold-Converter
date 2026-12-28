@@ -9,4 +9,6 @@
     <string name="theme_dark">داكن</string>
     <string name="settings_title">الإعدادات</string>
     <string name="about_title">حول التطبيق</string>
+    <string name="destination_local_folder">مجلد محلي</string>
+    <string name="destination_change_folder">تغيير المجلد</string>
 </resources>

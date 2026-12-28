@@ -9,4 +9,6 @@
     <string name="theme_dark">Escuro</string>
     <string name="settings_title">Configurações</string>
     <string name="about_title">Sobre</string>
+    <string name="destination_local_folder">Pasta local</string>
+    <string name="destination_change_folder">Alterar pasta</string>
 </resources>

@@ -28,6 +28,25 @@ internal object LibraryPathPolicy {
         return clean(value.orEmpty()).ifBlank { clean(fallback).ifBlank { "_" } }
     }
 
+    // Prefer the original album track tag (e.g. 2/12), never the conversion queue index.
+    // A clearly numbered original filename is a fallback when the tag is missing.
+    private val numberedName = Regex("""^([0-9]{1,6})[.]\s+(.+)$""")
+    private val trackTag = Regex("""^([0-9]{1,6})(?:\s*/\s*[0-9]{1,6})?$""")
+
+    fun exportName(organize: Boolean, originalName: String, title: String?, track: String?,
+                   target: AudioConversionPolicy.Format): String {
+        if (!organize) return originalName
+        val stem = originalName.replace(Regex("""(?i)\.(mp3|flac)$"""), "")
+        val originalNumbered = numberedName.matchEntire(stem)
+        val number = trackTag.matchEntire(track.orEmpty().trim())?.groupValues?.get(1)
+            ?.toIntOrNull()?.takeIf { it > 0 }
+            ?: originalNumbered?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+        val originalTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            ?: originalNumbered?.groupValues?.get(2) ?: stem
+        val prefix = number?.let { it.toString().padStart(2, '0') + ". " }.orEmpty()
+        return component(prefix + originalTitle, stem) + "." + target.extension
+    }
+
     private val reserved = setOf("CON", "PRN", "AUX", "NUL") +
         (1..9).flatMap { listOf("COM$it", "LPT$it") }
 

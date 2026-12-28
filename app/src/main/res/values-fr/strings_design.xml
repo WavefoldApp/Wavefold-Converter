@@ -9,4 +9,6 @@
     <string name="theme_dark">Sombre</string>
     <string name="settings_title">Paramètres</string>
     <string name="about_title">À propos</string>
+    <string name="destination_local_folder">Dossier local</string>
+    <string name="destination_change_folder">Changer de dossier</string>
 </resources>

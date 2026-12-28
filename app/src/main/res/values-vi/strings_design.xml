@@ -9,4 +9,6 @@
     <string name="theme_dark">Tối</string>
     <string name="settings_title">Cài đặt</string>
     <string name="about_title">Giới thiệu</string>
+    <string name="destination_local_folder">Thư mục cục bộ</string>
+    <string name="destination_change_folder">Đổi thư mục</string>
 </resources>

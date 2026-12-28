@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryPathPolicyTest {
+    @Test fun libraryUsesOriginalAlbumPositionAndTitleForBothFormats() {
+        val mp3 = AudioConversionPolicy.Format.MP3
+        val flac = AudioConversionPolicy.Format.FLAC
+        assertEquals("01. Dance (edit).mp3", LibraryPathPolicy.exportName(true, "other.flac", "Dance (edit)", "1/12", mp3))
+        assertEquals("07. Café (Live).flac", LibraryPathPolicy.exportName(true, "01. wrong.mp3", "Café (Live)", "07/12", flac))
+        assertEquals("103. A.B.flac", LibraryPathPolicy.exportName(true, "random.mp3", "A.B", "103", flac))
+        assertEquals("02. Second.flac", LibraryPathPolicy.exportName(true, "anything.mp3", "Second", "2", flac))
+        assertEquals("01. First.flac", LibraryPathPolicy.exportName(true, "anything.mp3", "First", "1", flac))
+    }
+
+    @Test fun missingTagsPreserveKnownOriginalNameAndNeverInventPosition() {
+        val flac = AudioConversionPolicy.Format.FLAC
+        assertEquals("03. Original.flac", LibraryPathPolicy.exportName(true, "03. Original.mp3", null, null, flac))
+        assertEquals("08. Original.flac", LibraryPathPolicy.exportName(true, "03. Original.mp3", null, "8/12", flac))
+        assertEquals("Unnumbered.flac", LibraryPathPolicy.exportName(true, "random.mp3", "Unnumbered", "0", flac))
+        assertEquals("Original.flac", LibraryPathPolicy.exportName(true, "Original.mp3", null, "invalid", flac))
+        assertEquals("raw name.mp3", LibraryPathPolicy.exportName(false, "raw name.mp3", "Different", "7", flac))
+        assertEquals("04. A_B.flac", LibraryPathPolicy.exportName(true, "raw.mp3", "A/B", "4", flac))
+        assertEquals("01. Song (2).flac", AudioConversionPolicy.fileName(
+            LibraryPathPolicy.exportName(true, "raw.mp3", "Song", "1", flac), flac, setOf("01. song.flac")))
+    }
+
     @Test fun albumArtistKeepsCompilationTracksTogether() {
         assertEquals("Various Artists", LibraryPathPolicy.artist("Various Artists", "Artist A", "Unknown"))
         assertEquals("Various Artists", LibraryPathPolicy.artist("Various Artists", "Artist B", "Unknown"))

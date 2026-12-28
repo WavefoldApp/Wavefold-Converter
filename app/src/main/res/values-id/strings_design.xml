@@ -9,4 +9,6 @@
     <string name="theme_dark">Gelap</string>
     <string name="settings_title">Pengaturan</string>
     <string name="about_title">Tentang</string>
+    <string name="destination_local_folder">Folder lokal</string>
+    <string name="destination_change_folder">Ubah folder</string>
 </resources>

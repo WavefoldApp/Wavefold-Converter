@@ -9,4 +9,6 @@
     <string name="theme_dark">어둡게</string>
     <string name="settings_title">설정</string>
     <string name="about_title">앱 정보</string>
+    <string name="destination_local_folder">로컬 폴더</string>
+    <string name="destination_change_folder">폴더 변경</string>
 </resources>

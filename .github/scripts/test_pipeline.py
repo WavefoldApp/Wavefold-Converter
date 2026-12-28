@@ -189,8 +189,8 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertNotIn("androidx.compose.material3", gradle)
         self.assertIn("FloatingNav", ui)
         self.assertIn("animateFloatAsState", ui)
-        self.assertIn("BatchProgress.from", ui)
-        self.assertIn("BatchProgress.from", (source / "ConversionService.kt").read_text())
+        self.assertIn("progressCache.from(s)", ui)
+        self.assertIn("cache.from(snapshot)", (source / "ConversionService.kt").read_text())
 
     def test_folder_picker_is_independent_of_conversion_and_symbol_has_no_background(self):
         source = ROOT / "app/src/main/java/app/wavefold/converter"
@@ -206,6 +206,30 @@ class RepositoryPolicyTests(unittest.TestCase):
         symbol = ElementTree.parse(ROOT / "app/src/main/res/drawable/ic_wavefold_symbol.xml").getroot()
         self.assertEqual(symbol.tag, "vector")
         self.assertEqual(len(symbol.findall(".//path")), 1)
+
+    def test_conversion_has_one_destination_picker_and_no_duplicate_queue_shortcut(self):
+        ui = (ROOT / "app/src/main/java/app/wavefold/converter/MainActivity.kt").read_text()
+        self.assertNotIn("Action(stringResource(R.string.nav_queue)", ui)
+        self.assertIn("R.string.destination_local_folder", ui)
+        self.assertIn("R.string.destination_change_folder", ui)
+        self.assertEqual(ui.count("pickFolder(organize)"), 1)
+        self.assertIn("page.showsPrimaryAction(s.running)", ui)
+        self.assertIn("selected != null && !s.loading && hasWork && vm.available", ui)
+
+    def test_settings_updates_precedes_about(self):
+        ui = (ROOT / "app/src/main/java/app/wavefold/converter/MainActivity.kt").read_text()
+        self.assertLess(ui.index('SettingsRow(stringResource(R.string.update_title)'),
+                        ui.index('SettingsRow(stringResource(R.string.about_title)'))
+
+    def test_queue_groups_expand_independently_without_affecting_conversion(self):
+        ui = (ROOT / "app/src/main/java/app/wavefold/converter/MainActivity.kt").read_text()
+        self.assertIn("var queueExpanded by rememberSaveable", ui)
+        self.assertIn("var convertedExpanded by rememberSaveable", ui)
+        self.assertIn("queueExpanded = !queueExpanded", ui)
+        self.assertIn("convertedExpanded = !convertedExpanded", ui)
+        self.assertIn("if (expanded) items(tracks, key = { it.localUri })", ui)
+        self.assertIn("ExpandableSectionTitle(title, tracks.size", ui)
+        self.assertIn("collapse { toggle(); true } else expand { toggle(); true }", ui)
 
     def test_library_export_is_scoped_to_local_saf_tree(self):
         source = ROOT / "app/src/main/java/app/wavefold/converter"

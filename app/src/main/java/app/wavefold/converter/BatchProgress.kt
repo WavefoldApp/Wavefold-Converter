@@ -23,32 +23,49 @@ internal data class BatchProgress(
     val activePercent: Int get() = (activeFraction * 100f).toInt().coerceIn(0, 100)
 
     companion object {
-        fun from(snapshot: QueueSnapshot): BatchProgress {
-            val current = snapshot.current.takeIf { snapshot.running }
-            var processed = 0
-            var saved = 0
-            var active: Track? = null
-            // No temporary per-file collection on frequent encoder updates.
-            for (track in snapshot.tracks) {
-                val result = snapshot.results[track.localUri]
-                if (result != null) {
-                    processed++
-                    if (result.state == LocalAudioConverter.State.SAVED) saved++
-                } else if (current?.song?.localUri == track.localUri) {
-                    active = track
+        fun from(snapshot: QueueSnapshot): BatchProgress = Cache().from(snapshot)
+
+        /**
+         * A batch changes its track list or terminal results only at boundaries, not with every
+         * encoder tick. Each observer keeps one bounded cache, avoiding a full queue scan per tick.
+         */
+        class Cache {
+            private var tracks: List<Track>? = null
+            private var results: Map<String, LocalAudioConverter.Result>? = null
+            private var byUri: Map<String, Track> = emptyMap()
+            private var processed = 0
+            private var saved = 0
+
+            fun from(snapshot: QueueSnapshot): BatchProgress {
+                val changedTracks = tracks !== snapshot.tracks
+                if (changedTracks) {
+                    tracks = snapshot.tracks
+                    byUri = snapshot.tracks.associateBy { it.localUri }
                 }
+                if (changedTracks || results !== snapshot.results) {
+                    results = snapshot.results
+                    processed = 0
+                    saved = 0
+                    for ((uri, result) in snapshot.results) {
+                        if (uri !in byUri) continue
+                        processed++
+                        if (result.state == LocalAudioConverter.State.SAVED) saved++
+                    }
+                }
+                val current = snapshot.current.takeIf { snapshot.running }
+                val active = current?.song?.localUri?.let {
+                    if (it in snapshot.results) null else byUri[it]
+                }
+                val total = snapshot.tracks.size
+                val activeFraction = if (active != null) sanitize(current.fraction) else 0f
+                val fraction = when {
+                    total == 0 -> 0f
+                    processed == total -> 1f
+                    else -> ((processed.toDouble() + activeFraction.toDouble()) / total)
+                        .toFloat().coerceIn(0f, Float.fromBits(0x3f7fffff))
+                }
+                return BatchProgress(total, processed, saved, active, activeFraction, fraction)
             }
-            val total = snapshot.tracks.size
-            val activeFraction = if (active != null) sanitize(current?.fraction ?: 0f) else 0f
-            val fraction = when {
-                total == 0 -> 0f
-                processed == total -> 1f
-                // The 1.0 progress event can precede publishing its terminal result. Keep
-                // global completion below 100% until that result is actually in the queue.
-                else -> ((processed.toDouble() + activeFraction.toDouble()) / total)
-                    .toFloat().coerceIn(0f, Float.fromBits(0x3f7fffff))
-            }
-            return BatchProgress(total, processed, saved, active, activeFraction, fraction)
         }
 
         /**

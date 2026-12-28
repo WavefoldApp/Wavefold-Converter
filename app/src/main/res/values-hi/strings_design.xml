@@ -9,4 +9,6 @@
     <string name="theme_dark">गहरा</string>
     <string name="settings_title">सेटिंग्स</string>
     <string name="about_title">ऐप के बारे में</string>
+    <string name="destination_local_folder">स्थानीय फ़ोल्डर</string>
+    <string name="destination_change_folder">फ़ोल्डर बदलें</string>
 </resources>
