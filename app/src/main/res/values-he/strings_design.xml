@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">תור</string>
+    <string name="queue_empty">הבחירה ותוצאות ההמרה יופיעו כאן.</string>
+    <string name="destination_title">יעד</string>
+    <string name="destination_folder">בחירת תיקייה</string>
+    <string name="theme_title">מראה</string>
+    <string name="theme_system">מערכת</string>
+    <string name="theme_light">בהיר</string>
+    <string name="theme_dark">כהה</string>
+    <string name="settings_title">הגדרות</string>
+</resources>

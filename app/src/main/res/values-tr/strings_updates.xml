@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Güncellemeler</string>
+    <string name="update_current">Yüklü: %1$s</string>
+    <string name="update_show">Ayrıntılar</string>
+    <string name="update_hide">Kapat</string>
+    <string name="update_available">Yeni sürüm: %1$s</string>
+    <string name="update_notice">Güncellemek için Wavefold Converter uygulamasını açın.</string>
+    <string name="update_download">Güncellemeyi indir</string>
+    <string name="update_install">Güncellemeyi yükle</string>
+    <string name="update_permission">Bu uygulamadan yüklemeye izin verin ve tekrar Güncellemeyi yükle seçeneğine dokunun.</string>
+    <string name="update_auto">Otomatik denetle</string>
+    <string name="update_privacy">Yalnızca resmi GitHub deposunu denetler. Müzik çevrimdışı kalır.</string>
+    <string name="update_beta">Beta sürümleri dahil et</string>
+    <string name="update_check">Güncellemeleri denetle</string>
+    <string name="update_latest">En güncel sürümdesiniz.</string>
+    <string name="update_failed">Güncelleme doğrulanamadı. Tekrar deneyin.</string>
+</resources>

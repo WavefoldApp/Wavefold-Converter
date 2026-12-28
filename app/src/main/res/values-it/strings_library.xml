@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Artista sconosciuto</string>
+    <string name="library_unknown_album">Album sconosciuto</string>
+    <string name="library_destination">Libreria Wavefold</string>
+    <string name="library_destination_hint">Scegli la cartella della libreria locale di Wavefold. I brani vengono salvati in sottocartelle artista/album.</string>
+    <string name="library_destination_action">Scegli libreria e converti</string>
+</resources>

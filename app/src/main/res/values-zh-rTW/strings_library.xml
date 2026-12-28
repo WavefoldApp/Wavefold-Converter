@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">未知演出者</string>
+    <string name="library_unknown_album">未知專輯</string>
+    <string name="library_destination">Wavefold 音樂庫</string>
+    <string name="library_destination_hint">選擇本機 Wavefold 音樂庫資料夾。曲目將儲存於演出者/專輯子資料夾。</string>
+    <string name="library_destination_action">選擇音樂庫並轉換</string>
+</resources>

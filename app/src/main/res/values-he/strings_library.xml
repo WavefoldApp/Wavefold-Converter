@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">אמן לא מוכר</string>
+    <string name="library_unknown_album">אלבום לא מוכר</string>
+    <string name="library_destination">ספריית Wavefold</string>
+    <string name="library_destination_hint">בחרו את תיקיית ספריית Wavefold המקומית. הרצועות נשמרות בתיקיות משנה של אמן/אלבום.</string>
+    <string name="library_destination_action">בחירת ספרייה והמרה</string>
+</resources>

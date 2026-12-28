@@ -7,21 +7,25 @@
 [English](README.md) · [Português (Brasil)](docs/pt-BR/README.md)
 
 A standalone Android audio converter from WavefoldApp. No music service, account,
-network access, or broad storage permission is needed.
+or broad storage permission is needed. Conversion is fully offline. Optional update checks use the official GitHub repository only.
 
-## v0.10-beta (development)
+## v0.10-beta.1 (development)
 - Select several MP3 or FLAC documents and choose an on-device output folder.
 - Convert MP3 to 24-bit FLAC or FLAC to MP3 (up to 320 kbps).
 - Preserve supported tags and embedded artwork; verify the result before export.
 - Never overwrite the source. Unique destination names and individual results.
 - A queue with embedded cover art, track title, artist, individual progress and a clear distinction between pending, completed and unsuccessful tracks.
 - Background conversion starts explicitly from the app and continues when you leave its screen. The foreground service displays progress and a cancel action in its notification when permitted.
-- Improved light/dark contrast, responsive text and a rounded interface.
+- Wavefold-native Foundation UI with floating navigation, animated progress and selectable light/dark/system appearance.
+- Shared batch progress keeps the queue and foreground notification in sync.
+- Optional Wavefold library destination uses the explicitly selected local folder and organizes output by album artist/album, without overwriting originals.
 - Less CPU effort for lossless FLAC compression and direct local document reading when supported, without intentionally reducing the decoded audio quality.
 
 MP3 is lossy. Converting MP3 to FLAC cannot restore discarded audio information.
 Multichannel audio cannot be silently downmixed to MP3. Format-specific or
 proprietary metadata may not transfer. Running conversions are service-owned rather than tied to the Activity, but force-stop, an OS termination, device restart or Android's foreground service time limits can interrupt a batch; automatic recovery after process death is not guaranteed. Completed files remain. Actual Android conversion, notification behavior and document providers still require testing on physical devices.
+
+The Updates card checks GitHub for new compatible releases, can notify once per version, and downloads only after you tap Download. The app verifies SHA-256, package name, version code and the Converter signing certificate before opening Android’s installer. You can disable automatic checks or include beta releases. No audio is uploaded.
 
 ## Development
 JDK 21, Android SDK 37, Gradle wrapper. Run:

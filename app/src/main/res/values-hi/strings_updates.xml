@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">अपडेट</string>
+    <string name="update_current">इंस्टॉल: %1$s</string>
+    <string name="update_show">विवरण</string>
+    <string name="update_hide">बंद करें</string>
+    <string name="update_available">नया संस्करण: %1$s</string>
+    <string name="update_notice">अपडेट करने के लिए Wavefold Converter खोलें।</string>
+    <string name="update_download">अपडेट डाउनलोड करें</string>
+    <string name="update_install">अपडेट इंस्टॉल करें</string>
+    <string name="update_permission">इस ऐप से इंस्टॉल करने की अनुमति दें और फिर अपडेट इंस्टॉल करें पर टैप करें।</string>
+    <string name="update_auto">स्वचालित जाँच</string>
+    <string name="update_privacy">केवल आधिकारिक GitHub रिपॉज़िटरी की जाँच होती है। संगीत ऑफ़लाइन रहता है।</string>
+    <string name="update_beta">बीटा संस्करण शामिल करें</string>
+    <string name="update_check">अपडेट की जाँच करें</string>
+    <string name="update_latest">आपके पास नवीनतम संस्करण है।</string>
+    <string name="update_failed">अपडेट सत्यापित नहीं हुआ। फिर कोशिश करें।</string>
+</resources>

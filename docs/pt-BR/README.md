@@ -8,19 +8,23 @@
 Conversor de áudio Android independente do player Wavefold, sem conta,
 conexão obrigatória ou acesso amplo aos arquivos do dispositivo.
 
-## v0.10-beta (desenvolvimento)
+## v0.10-beta.1 (desenvolvimento)
 - Seleção de várias faixas MP3 ou FLAC.
 - Conversão MP3 para FLAC de 24 bits e FLAC para MP3 de até 320 kbps.
 - Preserva tags compatíveis e capa incorporada, verificando antes de exportar.
 - Pasta de destino escolhida pelo usuário, sem substituir arquivos originais.
 - Fila com capa incorporada, título, artista, progresso de cada faixa e distinção entre pendentes, concluídas e não convertidas.
 - Conversão em segundo plano, iniciada pelo usuário e independente da tela. O serviço de primeiro plano exibe progresso e opção de cancelar na notificação, quando permitida.
-- Contraste e textos aprimorados nos modos claro/escuro, com interface arredondada.
+- Interface própria Wavefold em Compose Foundation, navegação flutuante, progresso animado e modos claro, escuro e sistema.
+- O progresso da fila é compartilhado com a notificação de conversão.
+- Destino opcional da biblioteca Wavefold usa a pasta local escolhida e organiza por artista do álbum/álbum, sem substituir os originais.
 - Menor esforço de CPU na compressão FLAC sem perdas e leitura direta dos documentos locais quando suportada, sem reduzir intencionalmente a qualidade do áudio decodificado.
 
 MP3 é um formato com perdas. Converter MP3 para FLAC não recupera os dados
 já perdidos. Metadados específicos de um formato podem não ser compatíveis.
 As conversões em andamento pertencem ao serviço, não à tela. Encerramento forçado, término do processo pelo sistema, reinicialização do aparelho ou limites do serviço em primeiro plano do Android podem interromper a fila; a retomada automática após término do processo não é garantida. Os arquivos concluídos permanecem. Conversão real, notificações e provedores de arquivos ainda precisam de testes em aparelhos físicos.
+
+O cartão Atualizações consulta o GitHub oficial, pode notificar uma vez por versão e baixa arquivos somente quando você toca em Baixar. Verifica SHA-256, pacote, código de versão e certificado exclusivo do Converter antes de abrir o instalador Android. A consulta automática é desativável, com opção de incluir betas. A conversão permanece offline e nenhum áudio é enviado.
 
 ## Desenvolvimento
 JDK 21, Android SDK 37 e Gradle Wrapper:

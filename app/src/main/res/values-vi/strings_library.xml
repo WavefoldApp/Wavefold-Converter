@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Nghệ sĩ không rõ</string>
+    <string name="library_unknown_album">Album không rõ</string>
+    <string name="library_destination">Thư viện Wavefold</string>
+    <string name="library_destination_hint">Chọn thư mục thư viện cục bộ của Wavefold. Các bản nhạc được lưu trong thư mục con nghệ sĩ/album.</string>
+    <string name="library_destination_action">Chọn thư viện và chuyển đổi</string>
+</resources>

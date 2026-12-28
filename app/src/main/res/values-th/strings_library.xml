@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">ไม่ทราบศิลปิน</string>
+    <string name="library_unknown_album">ไม่ทราบอัลบั้ม</string>
+    <string name="library_destination">คลัง Wavefold</string>
+    <string name="library_destination_hint">เลือกโฟลเดอร์คลัง Wavefold ในเครื่อง เพลงจะบันทึกในโฟลเดอร์ย่อยศิลปิน/อัลบั้ม</string>
+    <string name="library_destination_action">เลือกคลังและแปลง</string>
+</resources>

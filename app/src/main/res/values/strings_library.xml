@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Unknown Artist</string>
+    <string name="library_unknown_album">Unknown Album</string>
+    <string name="library_destination">Wavefold library</string>
+    <string name="library_destination_hint">Choose the local Wavefold library folder. Tracks are saved in artist/album subfolders.</string>
+    <string name="library_destination_action">Choose library and convert</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">不明なアーティスト</string>
+    <string name="library_unknown_album">不明なアルバム</string>
+    <string name="library_destination">Wavefold ライブラリ</string>
+    <string name="library_destination_hint">Wavefold のローカルライブラリフォルダを選択してください。曲はアーティスト/アルバム別のサブフォルダに保存されます。</string>
+    <string name="library_destination_action">ライブラリを選択して変換</string>
+</resources>

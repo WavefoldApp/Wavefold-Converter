@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Artista desconhecido</string>
+    <string name="library_unknown_album">Álbum desconhecido</string>
+    <string name="library_destination">Biblioteca do Wavefold</string>
+    <string name="library_destination_hint">Escolha a pasta da biblioteca local do Wavefold. As faixas serão salvas em subpastas de artista/álbum.</string>
+    <string name="library_destination_action">Escolher biblioteca e converter</string>
+</resources>

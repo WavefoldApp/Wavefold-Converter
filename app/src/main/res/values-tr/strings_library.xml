@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Bilinmeyen sanatçı</string>
+    <string name="library_unknown_album">Bilinmeyen albüm</string>
+    <string name="library_destination">Wavefold kitaplığı</string>
+    <string name="library_destination_hint">Yerel Wavefold kitaplığı klasörünü seçin. Parçalar sanatçı/albüm alt klasörlerine kaydedilir.</string>
+    <string name="library_destination_action">Kitaplığı seç ve dönüştür</string>
+</resources>

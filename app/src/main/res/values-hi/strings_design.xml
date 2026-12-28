@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">कतार</string>
+    <string name="queue_empty">आपका चयन और रूपांतरण परिणाम यहाँ दिखाई देंगे।</string>
+    <string name="destination_title">गंतव्य</string>
+    <string name="destination_folder">फ़ोल्डर चुनें</string>
+    <string name="theme_title">दिखावट</string>
+    <string name="theme_system">सिस्टम</string>
+    <string name="theme_light">हल्का</string>
+    <string name="theme_dark">गहरा</string>
+    <string name="settings_title">सेटिंग्स</string>
+</resources>

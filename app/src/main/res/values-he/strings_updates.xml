@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">עדכונים</string>
+    <string name="update_current">מותקן: %1$s</string>
+    <string name="update_show">פרטים</string>
+    <string name="update_hide">סגירה</string>
+    <string name="update_available">גרסה חדשה: %1$s</string>
+    <string name="update_notice">פתחו את Wavefold Converter כדי לעדכן.</string>
+    <string name="update_download">הורדת עדכון</string>
+    <string name="update_install">התקנת עדכון</string>
+    <string name="update_permission">אפשרו התקנה מיישום זה ולחצו שוב על התקנת עדכון.</string>
+    <string name="update_auto">בדיקה אוטומטית</string>
+    <string name="update_privacy">נבדק רק מאגר GitHub הרשמי. המוזיקה נשארת מקומית.</string>
+    <string name="update_beta">כלילת גרסאות בטא</string>
+    <string name="update_check">בדיקת עדכונים</string>
+    <string name="update_latest">מותקנת הגרסה האחרונה.</string>
+    <string name="update_failed">לא ניתן לאמת את העדכון. נסו שוב.</string>
+</resources>

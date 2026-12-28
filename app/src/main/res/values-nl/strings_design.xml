@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Wachtrij</string>
+    <string name="queue_empty">Je selectie en conversieresultaten verschijnen hier.</string>
+    <string name="destination_title">Bestemming</string>
+    <string name="destination_folder">Kies een map</string>
+    <string name="theme_title">Weergave</string>
+    <string name="theme_system">Systeem</string>
+    <string name="theme_light">Licht</string>
+    <string name="theme_dark">Donker</string>
+    <string name="settings_title">Instellingen</string>
+</resources>

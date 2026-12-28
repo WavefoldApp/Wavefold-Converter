@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">अज्ञात कलाकार</string>
+    <string name="library_unknown_album">अज्ञात एल्बम</string>
+    <string name="library_destination">Wavefold लाइब्रेरी</string>
+    <string name="library_destination_hint">स्थानीय Wavefold लाइब्रेरी का फ़ोल्डर चुनें। ट्रैक कलाकार/एल्बम के उपफ़ोल्डर में सहेजे जाते हैं।</string>
+    <string name="library_destination_action">लाइब्रेरी चुनें और रूपांतरित करें</string>
+</resources>

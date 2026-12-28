@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Queue</string>
+    <string name="queue_empty">Your selection and conversion results will appear here.</string>
+    <string name="destination_title">Destination</string>
+    <string name="destination_folder">Choose a folder</string>
+    <string name="theme_title">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_title">Settings</string>
+</resources>

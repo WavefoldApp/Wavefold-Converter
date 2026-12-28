@@ -19,11 +19,14 @@ REQUIRED_PERMISSIONS = {
     "android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.WAKE_LOCK",
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
 }
 # AndroidX may add this app-scoped signature-protected receiver permission.
 ALLOWED_ADDITIONAL_PERMISSIONS = {f"{PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
 DENIED_PERMISSIONS = {
-    "android.permission.INTERNET",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.READ_EXTERNAL_STORAGE",
@@ -89,7 +92,7 @@ def verify_permissions(permissions):
     if REQUIRED_PERMISSIONS - permissions or permissions - (REQUIRED_PERMISSIONS | ALLOWED_ADDITIONAL_PERMISSIONS):
         raise ValueError("APK declares missing or unexpected permissions")
     if DENIED_PERMISSIONS & permissions:
-        raise ValueError("APK requests network or broad storage permissions")
+        raise ValueError("APK requests broad storage permissions")
 
 
 def verify(apk, *, expected_cert=None, release=False, version=None, version_code=None):

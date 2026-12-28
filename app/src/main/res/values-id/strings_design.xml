@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Antrean</string>
+    <string name="queue_empty">Pilihan dan hasil konversi akan muncul di sini.</string>
+    <string name="destination_title">Tujuan</string>
+    <string name="destination_folder">Pilih folder</string>
+    <string name="theme_title">Tampilan</string>
+    <string name="theme_system">Sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="settings_title">Pengaturan</string>
+</resources>

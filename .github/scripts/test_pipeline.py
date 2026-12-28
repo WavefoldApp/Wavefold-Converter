@@ -154,11 +154,54 @@ class RepositoryPolicyTests(unittest.TestCase):
         required = apk_integrity.REQUIRED_PERMISSIONS
         apk_integrity.verify_permissions(required)
         apk_integrity.verify_permissions(required | apk_integrity.ALLOWED_ADDITIONAL_PERMISSIONS)
-        for invalid in (set(), required | {"android.permission.INTERNET"},
-                        required | {"android.permission.ACCESS_NETWORK_STATE"},
+        for invalid in (set(), required | {"android.permission.READ_MEDIA_AUDIO"},
+                        required | {"android.permission.MANAGE_EXTERNAL_STORAGE"},
                         required - {"android.permission.WAKE_LOCK"}):
             with self.assertRaises(ValueError):
                 apk_integrity.verify_permissions(invalid)
+
+    def test_updates_are_official_only_and_require_user_install(self):
+        path = ROOT / "app/src/main/java/app/wavefold/converter"
+        policy = (path / "UpdatePolicy.kt").read_text()
+        updater = (path / "AppUpdates.kt").read_text()
+        converter = (path / "LocalAudioConverter.kt").read_text()
+        self.assertIn("https://api.github.com/repos/", policy)
+        self.assertIn("WavefoldApp/Wavefold-Converter", policy)
+        self.assertIn("GET_SIGNING_CERTIFICATES", updater)
+        self.assertIn("signers(archive)==setOf(UpdatePolicy.CERT)", updater)
+        self.assertIn("code(archive)>code(installed)", updater)
+        self.assertIn("ACTION_MANAGE_UNKNOWN_APP_SOURCES", updater)
+        self.assertIn("ACTION_VIEW", updater)
+        self.assertNotIn("HttpURLConnection", converter)
+        manifest = ElementTree.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot().find("application")
+        self.assertEqual(manifest.get(ANDROID + "usesCleartextTraffic"), "false")
+        job = next(x for x in manifest.findall("service") if x.get(ANDROID + "name") == ".UpdateCheckService")
+        self.assertEqual(job.get(ANDROID + "permission"), "android.permission.BIND_JOB_SERVICE")
+        provider = manifest.find("provider")
+        self.assertEqual(provider.get(ANDROID + "authorities"), "${applicationId}.updates")
+        self.assertEqual(provider.get(ANDROID + "grantUriPermissions"), "true")
+
+    def test_foundation_ui_and_shared_progress(self):
+        source = ROOT / "app/src/main/java/app/wavefold/converter"
+        ui = (source / "MainActivity.kt").read_text()
+        gradle = (ROOT / "app/build.gradle.kts").read_text()
+        self.assertNotIn("androidx.compose.material3", ui)
+        self.assertNotIn("androidx.compose.material3", gradle)
+        self.assertIn("FloatingNav", ui)
+        self.assertIn("animateFloatAsState", ui)
+        self.assertIn("BatchProgress.from", ui)
+        self.assertIn("BatchProgress.from", (source / "ConversionService.kt").read_text())
+
+    def test_library_export_is_scoped_to_local_saf_tree(self):
+        source = ROOT / "app/src/main/java/app/wavefold/converter"
+        output = (source / "LibraryOutput.kt").read_text()
+        converter = (source / "LocalAudioConverter.kt").read_text()
+        self.assertIn("DocumentsContract.isTreeUri", output)
+        self.assertIn("DocumentsContract.buildDocumentUriUsingTree", output)
+        self.assertIn("LibraryPathPolicy.artist", output)
+        self.assertIn("LibraryPathPolicy.component", output)
+        self.assertIn("organizeLibrary", converter)
+        self.assertNotIn("Environment.getExternalStorageDirectory", output)
 
     def test_workflow_pull_requests_cannot_sign_or_publish(self):
         workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()

@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Artis tidak dikenal</string>
+    <string name="library_unknown_album">Album tidak dikenal</string>
+    <string name="library_destination">Pustaka Wavefold</string>
+    <string name="library_destination_hint">Pilih folder pustaka lokal Wavefold. Trek disimpan di subfolder artis/album.</string>
+    <string name="library_destination_action">Pilih pustaka dan konversi</string>
+</resources>

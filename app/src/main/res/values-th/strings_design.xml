@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">คิว</string>
+    <string name="queue_empty">ไฟล์ที่เลือกและผลการแปลงจะปรากฏที่นี่</string>
+    <string name="destination_title">ปลายทาง</string>
+    <string name="destination_folder">เลือกโฟลเดอร์</string>
+    <string name="theme_title">รูปลักษณ์</string>
+    <string name="theme_system">ระบบ</string>
+    <string name="theme_light">สว่าง</string>
+    <string name="theme_dark">มืด</string>
+    <string name="settings_title">การตั้งค่า</string>
+</resources>

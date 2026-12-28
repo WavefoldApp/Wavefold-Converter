@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">التحديثات</string>
+    <string name="update_current">المثبّت: %1$s</string>
+    <string name="update_show">التفاصيل</string>
+    <string name="update_hide">إغلاق</string>
+    <string name="update_available">إصدار جديد: %1$s</string>
+    <string name="update_notice">افتح Wavefold Converter للتحديث.</string>
+    <string name="update_download">تنزيل التحديث</string>
+    <string name="update_install">تثبيت التحديث</string>
+    <string name="update_permission">اسمح بالتثبيت من هذا التطبيق ثم اضغط على تثبيت التحديث مجددًا.</string>
+    <string name="update_auto">التحقق تلقائيًا</string>
+    <string name="update_privacy">يتحقق من مستودع GitHub الرسمي فقط. تبقى الموسيقى دون اتصال.</string>
+    <string name="update_beta">تضمين الإصدارات التجريبية</string>
+    <string name="update_check">التحقق من التحديثات</string>
+    <string name="update_latest">أنت تستخدم أحدث إصدار.</string>
+    <string name="update_failed">تعذر التحقق من التحديث. حاول مجددًا.</string>
+</resources>

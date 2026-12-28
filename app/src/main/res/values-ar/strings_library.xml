@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">فنان غير معروف</string>
+    <string name="library_unknown_album">ألبوم غير معروف</string>
+    <string name="library_destination">مكتبة Wavefold</string>
+    <string name="library_destination_hint">اختر مجلد مكتبة Wavefold المحلية. تُحفظ المقاطع في مجلدات فرعية حسب الفنان والألبوم.</string>
+    <string name="library_destination_action">اختر المكتبة وحوّل</string>
+</resources>

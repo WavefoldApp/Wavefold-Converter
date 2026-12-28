@@ -16,55 +16,80 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.progressSemantics
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private data class Colors(val palette: ConverterPalette) {
+    val primary = Color(palette.primary)
+    val onPrimary = Color(palette.onPrimary)
+    val background = Color(palette.background)
+    val surface = Color(palette.surface)
+    val surfaceVariant = Color(palette.surfaceVariant)
+    val onSurface = Color(palette.onSurface)
+    val onSurfaceVariant = Color(palette.onSurfaceVariant)
+    val outline = Color(palette.outline)
+    val error = primary
+}
+private val LocalPalette = staticCompositionLocalOf { Colors(ConverterPalette.Light) }
+private enum class Page { CONVERTER, QUEUE, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppUpdates.initialize(applicationContext)
+        val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
-            val dark = isSystemInDarkTheme()
-            val p = if (dark) ConverterPalette.Dark else ConverterPalette.Light
-            val palette = if (dark) darkColorScheme(
-                primary = Color(p.primary), onPrimary = Color(p.onPrimary), background = Color(p.background),
-                surface = Color(p.surface), surfaceVariant = Color(p.surfaceVariant),
-                onBackground = Color(p.onSurface), onSurface = Color(p.onSurface),
-                onSurfaceVariant = Color(p.onSurfaceVariant), outline = Color(p.outline)
-            ) else lightColorScheme(
-                primary = Color(p.primary), onPrimary = Color(p.onPrimary), background = Color(p.background),
-                surface = Color(p.surface), surfaceVariant = Color(p.surfaceVariant),
-                onBackground = Color(p.onSurface), onSurface = Color(p.onSurface),
-                onSurfaceVariant = Color(p.onSurfaceVariant), outline = Color(p.outline)
-            )
-            MaterialTheme(colorScheme = palette) {
-                Surface(Modifier.fillMaxSize(), color = palette.background, contentColor = palette.onBackground) {
-                    ConverterScreen(viewModel())
+            var theme by remember { mutableStateOf(ConverterTheme.parse(preferences.getString("theme", null))) }
+            val dark = theme.isDark(isSystemInDarkTheme())
+            val palette = remember(dark) { Colors(if (dark) ConverterPalette.Dark else ConverterPalette.Light) }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            CompositionLocalProvider(LocalPalette provides palette) {
+                ConverterScreen(viewModel(), theme) {
+                    theme = it
+                    preferences.edit().putString("theme", it.name).apply()
                 }
             }
         }
@@ -77,23 +102,29 @@ private class LocalAudioPicker : ActivityResultContracts.OpenMultipleDocuments()
 }
 
 @Composable
-private fun ConverterScreen(vm: ConverterViewModel) {
-    val colors = MaterialTheme.colorScheme
+private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, changeTheme: (ConverterTheme) -> Unit) {
+    val c = LocalPalette.current
     val s by vm.state.collectAsState()
     val context = LocalContext.current
+    val updates by AppUpdates.state.collectAsState()
+    var page by rememberSaveable { mutableStateOf(Page.CONVERTER) }
+    var organize by rememberSaveable { mutableStateOf(false) }
+    var pickedMode by rememberSaveable { mutableStateOf(false) }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::start) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) { vm.start(uri, pickedMode); page = Page.QUEUE }
+    }
     val noticePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { folder.launch(null) }
-    var askCancel by remember { mutableStateOf(false) }
-    // Back/Home never cancels the batch: only explicit cancellation in app or notification does.
-    if (askCancel) AlertDialog(
-        onDismissRequest = { askCancel = false },
-        title = { Text(stringResource(R.string.cancel_job), color = colors.onSurface) },
-        text = { Text(stringResource(R.string.wavefold_convert_cancelled), color = colors.onSurfaceVariant) },
-        confirmButton = { TextButton(onClick = { askCancel = false; vm.cancel() }) { Text(stringResource(R.string.cancel)) } },
-        dismissButton = { TextButton(onClick = { askCancel = false }) { Text(stringResource(R.string.keep_working)) } },
-    )
-
+    var askCancel by rememberSaveable { mutableStateOf(false) }
+    if (askCancel) Dialog(onDismissRequest = { askCancel = false }) {
+        CardBlock {
+            Heading(stringResource(R.string.cancel_job))
+            WaveText(stringResource(R.string.wavefold_convert_cancelled), secondary = true)
+            Action(stringResource(R.string.keep_working)) { askCancel = false }
+            Action(stringResource(R.string.cancel), primary = false) { askCancel = false; vm.cancel() }
+        }
+    }
+    val batch = BatchProgress.from(s)
     val groups = remember(s.tracks, s.results, s.running, s.cancelled, s.error) {
         s.tracks.groupBy {
             when (s.phase(it)) {
@@ -106,135 +137,291 @@ private fun ConverterScreen(vm: ConverterViewModel) {
     val waiting = groups[0].orEmpty()
     val converted = groups[1].orEmpty()
     val skipped = groups[2].orEmpty()
-
-    Column(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Wavefold", color = colors.primary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text(stringResource(R.string.converter_title), fontSize = 34.sp, lineHeight = 40.sp,
-                        fontWeight = FontWeight.Bold, color = colors.onBackground)
-                    Text(stringResource(R.string.converter_subtitle), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WaveText("WAVEFOLD", color = c.primary, size = 13, bold = true)
+                    WaveText(stringResource(when(page) {
+                        Page.CONVERTER -> R.string.converter_title
+                        Page.QUEUE -> R.string.nav_queue
+                        Page.SETTINGS -> R.string.settings_title
+                    }), size = 34, bold = true)
+                    if (page == Page.CONVERTER) WaveText(stringResource(R.string.converter_subtitle), secondary = true)
                 }
             }
-            item {
-                CardBlock {
-                    Text(stringResource(R.string.source_files), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-                    Text(stringResource(R.string.wavefold_convert_track_count, s.tracks.size), color = colors.onSurfaceVariant)
-                    Button(onClick = { files.launch(arrayOf("audio/mpeg","audio/mp3","audio/flac","audio/x-flac","application/octet-stream")) },
-                        enabled = !s.running && !s.loading, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(26.dp), colors = actionColors()) {
-                        Text(stringResource(R.string.choose_audio), fontWeight = FontWeight.SemiBold)
-                    }
-                    if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (s.tracks.isNotEmpty() && !s.running) TextButton(onClick = vm::clear, enabled = !s.loading) {
-                        Text(stringResource(R.string.clear_selection))
-                    }
-                }
-            }
-            item {
-                CardBlock {
-                    Text(stringResource(R.string.wavefold_convert_format), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AudioConversionPolicy.Format.entries.forEach { format ->
-                            val selected = format == s.target
-                            OutlinedButton(onClick = { vm.choose(format) }, enabled = !s.running,
-                                modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface,
-                                    contentColor = if (selected) colors.primary else colors.onSurface,
-                                    disabledContainerColor = if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface,
-                                    disabledContentColor = if (selected) colors.primary else colors.onSurfaceVariant),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) colors.primary else colors.outline)) {
-                                Text(format.name, fontWeight = FontWeight.Bold)
-                            }
+            if (page == Page.CONVERTER) {
+                updates.newest?.let { offer ->
+                    item {
+                        CardBlock {
+                            WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
+                            Action(stringResource(R.string.update_title), primary = false) { page = Page.SETTINGS }
                         }
                     }
-                    Text(stringResource(if (s.target == AudioConversionPolicy.Format.FLAC)
-                        R.string.wavefold_convert_flac_note else R.string.wavefold_convert_mp3_note),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    Text(stringResource(R.string.wavefold_convert_preserve), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                item {
+                    CardBlock {
+                        Heading(stringResource(R.string.source_files))
+                        WaveText(stringResource(R.string.wavefold_convert_track_count, s.tracks.size), secondary = true)
+                        Action(stringResource(R.string.choose_audio), enabled = !s.running && !s.loading, icon = "plus") {
+                            files.launch(arrayOf("audio/mpeg","audio/mp3","audio/flac","audio/x-flac","application/octet-stream"))
+                        }
+                        if (s.loading) Progress(null)
+                        if (s.tracks.isNotEmpty()) {
+                            Action(stringResource(R.string.nav_queue), primary = false) { page = Page.QUEUE }
+                            if (!s.running) Action(stringResource(R.string.clear_selection), primary = false, enabled = !s.loading, onClick = vm::clear)
+                        }
+                    }
+                }
+                item {
+                    CardBlock {
+                        Heading(stringResource(R.string.wavefold_convert_format))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AudioConversionPolicy.Format.entries.forEach { format ->
+                                Choice(format.name, format == s.target, !s.running, Modifier.weight(1f)) { vm.choose(format) }
+                            }
+                        }
+                        WaveText(stringResource(if (s.target == AudioConversionPolicy.Format.FLAC)
+                            R.string.wavefold_convert_flac_note else R.string.wavefold_convert_mp3_note), secondary = true)
+                        WaveText(stringResource(R.string.wavefold_convert_preserve), secondary = true, size = 13)
+                    }
+                }
+                item {
+                    CardBlock {
+                        Heading(stringResource(R.string.destination_title))
+                        Choice(stringResource(R.string.destination_folder), !organize, !s.running, Modifier.fillMaxWidth()) { organize = false }
+                        Choice(stringResource(R.string.library_destination), organize, !s.running, Modifier.fillMaxWidth()) { organize = true }
+                        if (organize) WaveText(stringResource(R.string.library_destination_hint), secondary = true, size = 13)
+                    }
                 }
             }
-            if (s.running) item {
-                CardBlock {
-                    Text(stringResource(R.string.converting), fontWeight = FontWeight.Bold, color = colors.onSurface)
-                    Text(stringResource(R.string.queue_background_info), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    val finished = s.results.size
-                    val progress = ((finished + (s.current?.takeUnless { s.results.containsKey(it.song.localUri) }?.fraction ?: 0f).coerceIn(0f, 0.99f)) / s.tracks.size.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.wavefold_convert_result, converted.size, finished), color = colors.onSurfaceVariant)
+            if (page == Page.QUEUE || s.running && page == Page.CONVERTER) {
+                item {
+                    CardBlock {
+                        Heading(stringResource(if (s.running) R.string.converting else R.string.nav_queue))
+                        if (s.running) WaveText(stringResource(R.string.queue_background_info), secondary = true, size = 14)
+                        if (batch.total > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                WaveText(percent(batch.percent / 100f), size = 28, bold = true, modifier = Modifier.weight(1f))
+                                WaveText("${batch.processed} / ${batch.total}", secondary = true)
+                            }
+                            Progress(batch.fraction, tall = true)
+                            WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
+                        } else WaveText(stringResource(R.string.queue_empty), secondary = true)
+                    }
                 }
             }
-            s.error?.let { error -> item { Text(error, color = colors.error) } }
-            if (!vm.available) item { Text(stringResource(R.string.wavefold_convert_unavailable), color = colors.error) }
-            if (s.cancelled) item { Text(stringResource(R.string.wavefold_convert_cancelled), color = colors.onSurfaceVariant) }
-
-            if (waiting.isNotEmpty()) {
-                item { SectionTitle(R.string.queue_title, waiting.size) }
-                items(waiting, key = { it.localUri }) { track ->
-                    QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
+            if (page != Page.SETTINGS) {
+                s.error?.let { error -> item { WaveText(error, color = c.error) } }
+                if (!vm.available) item { WaveText(stringResource(R.string.wavefold_convert_unavailable), color = c.error) }
+                if (s.cancelled) item { WaveText(stringResource(R.string.wavefold_convert_cancelled), secondary = true) }
+            }
+            if (page == Page.QUEUE) {
+                listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
+                    if (tracks.isNotEmpty()) {
+                        item { SectionTitle(title, tracks.size) }
+                        items(tracks, key = { it.localUri }) { track ->
+                            QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
+                        }
+                    }
                 }
             }
-            if (converted.isNotEmpty()) {
-                item { SectionTitle(R.string.queue_converted, converted.size) }
-                items(converted, key = { it.localUri }) { track ->
-                    QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
+            if (page == Page.SETTINGS) {
+                item {
+                    CardBlock {
+                        Heading(stringResource(R.string.theme_title))
+                        ConverterTheme.entries.forEach { mode ->
+                            Choice(stringResource(when(mode) {
+                                ConverterTheme.SYSTEM -> R.string.theme_system
+                                ConverterTheme.LIGHT -> R.string.theme_light
+                                ConverterTheme.DARK -> R.string.theme_dark
+                            }), theme == mode, true, Modifier.fillMaxWidth()) { changeTheme(mode) }
+                        }
+                    }
                 }
-            }
-            if (skipped.isNotEmpty()) {
-                item { SectionTitle(R.string.queue_not_converted, skipped.size) }
-                items(skipped, key = { it.localUri }) { track ->
-                    QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
-                }
+                item { UpdatesCard(s.running) }
+                item { WaveText(stringResource(R.string.offline_footer), secondary = true, size = 12, modifier = Modifier.fillMaxWidth(), center = true) }
             }
         }
-        Surface(color = colors.surface, contentColor = colors.onSurface, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (s.running) askCancel = true
-                    else if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        if (page != Page.SETTINGS) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Action(stringResource(if (s.running) R.string.cancel else if (organize) R.string.library_destination_action else R.string.wavefold_convert_choose_folder),
+                enabled = s.running || (!s.loading && (waiting.isNotEmpty() || skipped.isNotEmpty() || (organize && s.tracks.isNotEmpty())) && vm.available)) {
+                if (s.running) askCancel = true
+                else {
+                    pickedMode = organize
+                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else folder.launch(null)
-                }, enabled = s.running || (!s.loading && (waiting.isNotEmpty() || skipped.isNotEmpty()) && vm.available),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(27.dp), colors = actionColors()) {
-                    Text(stringResource(if (s.running) R.string.cancel else R.string.wavefold_convert_choose_folder),
-                        modifier = Modifier.padding(vertical = 6.dp), fontWeight = FontWeight.SemiBold)
                 }
-                Text(stringResource(R.string.offline_footer), style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+        }
+        FloatingNav(page) { page = it }
+    }
+}
+
+@Composable private fun UpdatesCard(converting: Boolean) {
+    val context = LocalContext.current
+    val up by AppUpdates.state.collectAsState()
+    val c = LocalPalette.current
+    val requestNotice = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { AppUpdates.manual(context) }
+    CardBlock {
+        Heading(stringResource(R.string.update_title))
+        WaveText(stringResource(R.string.update_current, up.installed), secondary = true)
+        up.newest?.let { offer ->
+            WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
+            if (up.progress != null) {
+                Progress(up.progress)
+                WaveText(percent(up.progress ?: 0f), secondary = true, size = 13)
+            } else Action(stringResource(if (up.ready) R.string.update_install else R.string.update_download), enabled = !converting) {
+                if (up.ready) AppUpdates.install(context) else AppUpdates.download(context)
+            }
+            if (up.installBlocked) WaveText(stringResource(R.string.update_permission), secondary = true)
+        }
+        Toggle(stringResource(R.string.update_auto), stringResource(R.string.update_privacy), up.enabled) {
+            AppUpdates.enable(context, it)
+            if (it && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        Toggle(stringResource(R.string.update_beta), null, up.beta, up.progress == null) { AppUpdates.beta(context, it) }
+        Action(stringResource(R.string.update_check), primary = false, enabled = !up.checking && up.progress == null) {
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && up.enabled)
+                requestNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else AppUpdates.manual(context)
+        }
+        if (up.checking) Progress(null)
+        else if (up.checked && up.newest == null && !up.failed) WaveText(stringResource(R.string.update_latest), secondary = true)
+        Action("GitHub", primary = false) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/WavefoldApp/Wavefold-Converter/releases"))) }
+        }
+        if (up.failed) WaveText(stringResource(R.string.update_failed), color = c.error)
+    }
+}
+
+@Composable private fun WaveText(text: String, modifier: Modifier = Modifier, size: Int = 16, color: Color = Color.Unspecified,
+                                 secondary: Boolean = false, bold: Boolean = false, center: Boolean = false, maxLines: Int = Int.MAX_VALUE) {
+    val c = LocalPalette.current
+    BasicText(text, modifier, style = TextStyle(
+        color = if (color != Color.Unspecified) color else if (secondary) c.onSurfaceVariant else c.onSurface,
+        fontSize = size.sp, lineHeight = (size * 1.28f).sp,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        textAlign = if (center) TextAlign.Center else TextAlign.Start),
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable private fun Heading(text: String) = WaveText(text, size = 21, bold = true)
+@Composable private fun SectionTitle(res: Int, count: Int) =
+    Heading("${stringResource(res)} · $count")
+
+@Composable private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp), content = content)
+}
+
+@Composable private fun Action(text: String, primary: Boolean = true, enabled: Boolean = true,
+                              icon: String? = null, onClick: () -> Unit) {
+    val c = LocalPalette.current
+    val bg = if (!enabled || !primary) c.surfaceVariant else c.primary
+    val fg = if (!enabled) c.onSurfaceVariant else if (primary) c.onPrimary else c.onSurface
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(20.dp)).background(bg)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (icon != null) { Glyph(icon, fg); Spacer(Modifier.width(9.dp)) }
+        WaveText(text, color = fg, bold = true, center = true)
+    }
+}
+
+@Composable private fun Choice(text: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = LocalPalette.current
+    val shape = RoundedCornerShape(16.dp)
+    Row(modifier.heightIn(min = 48.dp).clip(shape).background(c.surfaceVariant)
+        .border(1.dp, if (selected) c.primary else Color.Transparent, shape)
+        .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        WaveText(text, modifier = Modifier.weight(1f), color = if (selected) c.primary else c.onSurface, bold = selected)
+        if (selected) Glyph("check", c.primary, Modifier.size(19.dp))
+    }
+}
+
+@Composable private fun Toggle(title: String, hint: String?, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    val c = LocalPalette.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change)
+        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            WaveText(title)
+            if (hint != null) WaveText(hint, secondary = true, size = 12)
+        }
+        Box(Modifier.size(width = 48.dp, height = 28.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (checked) c.primary else c.surfaceVariant).border(1.dp, if (checked) c.primary else c.outline, RoundedCornerShape(16.dp))) {
+            Box(Modifier.padding(4.dp).size(20.dp).align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
+                .clip(RoundedCornerShape(16.dp)).background(if (checked) c.onPrimary else c.onSurfaceVariant))
+        }
+    }
+}
+
+private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().format(value.coerceIn(0f, 1f).toDouble())
+@Composable private fun Progress(value: Float?, tall: Boolean = false) {
+    val c = LocalPalette.current
+    val target = value?.coerceIn(0f, 1f) ?: 0f
+    val displayed by animateFloatAsState(target, animationSpec = tween(180), label = "conversionProgress")
+    val semantics = if (value == null) Modifier.progressSemantics() else Modifier.progressSemantics(target)
+    Box(Modifier.fillMaxWidth().height(if (tall) 9.dp else 5.dp).then(semantics)
+        .clip(RoundedCornerShape(10.dp)).background(c.surfaceVariant)) {
+        if (value != null) Box(Modifier.fillMaxHeight().fillMaxWidth(displayed.coerceIn(0f, 1f)).clip(RoundedCornerShape(10.dp)).background(c.primary))
+        else Box(Modifier.fillMaxHeight().fillMaxWidth(.18f).clip(RoundedCornerShape(10.dp)).background(c.primary))
+    }
+}
+
+@Composable private fun FloatingNav(page: Page, choose: (Page) -> Unit) {
+    val c = LocalPalette.current
+    val capsule = RoundedCornerShape(30.dp)
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
+        .shadow(10.dp, capsule).clip(capsule).background(c.surface).border(1.dp, c.outline.copy(alpha = .25f), capsule).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Page.entries.forEach { item ->
+            val label = stringResource(when (item) {
+                Page.CONVERTER -> R.string.converter_title
+                Page.QUEUE -> R.string.nav_queue
+                Page.SETTINGS -> R.string.settings_title
+            })
+            val selected = item == page
+            val fg = if (selected) c.primary else c.onSurfaceVariant
+            Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(25.dp))
+                .background(if (selected) c.surfaceVariant else Color.Transparent)
+                .selectable(selected, role = Role.Tab) { choose(item) }.padding(horizontal = 3.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Glyph(when(item) { Page.CONVERTER -> "convert"; Page.QUEUE -> "queue"; Page.SETTINGS -> "settings" }, fg)
+                WaveText(label, color = fg, size = 12, bold = selected, center = true, maxLines = 3)
             }
         }
     }
 }
 
-@Composable
-private fun actionColors(): ButtonColors {
-    val c = MaterialTheme.colorScheme
-    return ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary,
-        disabledContainerColor = c.surfaceVariant, disabledContentColor = c.onSurfaceVariant)
-}
-
-@Composable
-private fun CardBlock(content: @Composable ColumnScope.() -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(color = c.surface, contentColor = c.onSurface, shape = RoundedCornerShape(24.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+@Composable private fun Glyph(kind: String, color: Color, modifier: Modifier = Modifier.size(22.dp)) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val line = 1.8.dp.toPx()
+        fun l(x: Float, y: Float, e: Float, f: Float) = drawLine(color, Offset(w*x,h*y),Offset(w*e,h*f),line,StrokeCap.Round)
+        when (kind) {
+            "plus" -> { l(.2f,.5f,.8f,.5f); l(.5f,.2f,.5f,.8f) }
+            "check" -> { l(.18f,.47f,.42f,.72f); l(.42f,.72f,.84f,.28f) }
+            "convert" -> { l(.15f,.32f,.85f,.32f); l(.70f,.17f,.85f,.32f); l(.85f,.32f,.70f,.47f); l(.85f,.68f,.15f,.68f); l(.30f,.53f,.15f,.68f); l(.15f,.68f,.30f,.83f) }
+            "queue" -> { for (y in listOf(.24f,.50f,.76f)) { drawCircle(color, line*.63f, Offset(w*.13f,h*y)); l(.32f,y,.85f,y) } }
+            "settings" -> {
+                for ((y,x) in listOf(.25f to .4f,.5f to .65f,.75f to .48f)) { l(.12f,y,x-.12f,y); l(x+.12f,y,.88f,y); drawCircle(color, w*.07f, Offset(w*x,h*y),style=Stroke(line)) }
+            }
+        }
     }
 }
 
-@Composable
-private fun SectionTitle(res: Int, count: Int) {
-    Text("${stringResource(res)} · $count", style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-}
-
-@Composable
-private fun QueueRow(track: Track, phase: QueuePhase, progress: Float, result: LocalAudioConverter.Result?,
+@Composable private fun QueueRow(track: Track, phase: QueuePhase, progress: Float, result: LocalAudioConverter.Result?,
                      canRemove: Boolean, remove: () -> Unit) {
-    val c = MaterialTheme.colorScheme
+    val c = LocalPalette.current
     val stateLabel = stringResource(when (phase) {
         QueuePhase.READY, QueuePhase.WAITING -> R.string.queue_waiting
         QueuePhase.CONVERTING -> R.string.converting
@@ -244,35 +431,24 @@ private fun QueueRow(track: Track, phase: QueuePhase, progress: Float, result: L
         QueuePhase.FAILED -> R.string.failed
         QueuePhase.STOPPED -> R.string.queue_stopped
     })
-    Surface(color = c.surface, contentColor = c.onSurface, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TrackArt(track)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                        color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist ?: stringResource(R.string.queue_unknown_artist), style = MaterialTheme.typography.bodyMedium,
-                        color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (canRemove) TextButton(onClick = remove, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.remove), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(),
-                color = c.primary, trackColor = c.surfaceVariant)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stateLabel, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = if (phase == QueuePhase.FAILED) c.error else c.onSurfaceVariant)
-                if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED)
-                    Text(java.text.NumberFormat.getPercentInstance().format(progress.toDouble()), style = MaterialTheme.typography.labelMedium, color = c.onSurface)
-            }
-            result?.output?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).padding(13.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TrackArt(track)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                WaveText(track.title, bold = true, maxLines = 2)
+                WaveText(track.artist ?: stringResource(R.string.queue_unknown_artist), secondary = true, size = 14, maxLines = 2)
             }
         }
+        Progress(progress)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WaveText(stateLabel, Modifier.weight(1f), size = 13, color = if (phase == QueuePhase.FAILED) c.error else c.onSurfaceVariant)
+            if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)
+        }
+        result?.output?.takeIf { it.isNotBlank() }?.let { WaveText(it, secondary = true, size = 12, maxLines = 2) }
+        if (canRemove) Action(stringResource(R.string.remove), primary = false, onClick = remove)
     }
 }
-
 private object Artwork {
     private val cache = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -304,7 +480,7 @@ private object Artwork {
 private fun TrackArt(track: Track) {
     val context = LocalContext.current.applicationContext
     val art by produceState<Bitmap?>(null, track.localUri) { value = Artwork.load(context, track.localUri) }
-    val c = MaterialTheme.colorScheme
+    val c = LocalPalette.current
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.size(58.dp).clip(shape).background(c.surfaceVariant), contentAlignment = Alignment.Center) {
         val bitmap = art

@@ -13,6 +13,7 @@ internal data class QueueSnapshot(
     val results: Map<String, LocalAudioConverter.Result> = emptyMap(),
     val error: String? = null,
     val cancelled: Boolean = false,
+    val destinationKey: String? = null,
 ) {
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
@@ -37,7 +38,7 @@ internal data class QueueSnapshot(
 internal enum class QueuePhase { READY, WAITING, CONVERTING, SAVED, SKIPPED, UNSUPPORTED, FAILED, STOPPED }
 internal data class BatchRequest(
     val tracks: List<Track>, val format: AudioConversionPolicy.Format,
-    val tree: Uri, val releaseTree: Boolean
+    val tree: Uri, val releaseTree: Boolean, val organizeLibrary: Boolean = false
 )
 
 /** Process-owned state; service owns the batch, not an Activity or its ViewModel. Main-thread writes only. */

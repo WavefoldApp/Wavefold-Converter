@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Cola</string>
+    <string name="queue_empty">Aquí aparecerán tu selección y los resultados de conversión.</string>
+    <string name="destination_title">Destino</string>
+    <string name="destination_folder">Elegir una carpeta</string>
+    <string name="theme_title">Apariencia</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="settings_title">Configuración</string>
+</resources>

@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Sıra</string>
+    <string name="queue_empty">Seçiminiz ve dönüştürme sonuçları burada görünecek.</string>
+    <string name="destination_title">Hedef</string>
+    <string name="destination_folder">Klasör seç</string>
+    <string name="theme_title">Görünüm</string>
+    <string name="theme_system">Sistem</string>
+    <string name="theme_light">Açık</string>
+    <string name="theme_dark">Koyu</string>
+    <string name="settings_title">Ayarlar</string>
+</resources>

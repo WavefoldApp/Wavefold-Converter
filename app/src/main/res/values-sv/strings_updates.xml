@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Uppdateringar</string>
+    <string name="update_current">Installerad: %1$s</string>
+    <string name="update_show">Detaljer</string>
+    <string name="update_hide">Stäng</string>
+    <string name="update_available">Ny version: %1$s</string>
+    <string name="update_notice">Öppna Wavefold Converter för att uppdatera.</string>
+    <string name="update_download">Hämta uppdatering</string>
+    <string name="update_install">Installera uppdatering</string>
+    <string name="update_permission">Tillåt installation från appen och tryck sedan på Installera uppdatering igen.</string>
+    <string name="update_auto">Kontrollera automatiskt</string>
+    <string name="update_privacy">Kontrollerar endast det officiella GitHub-arkivet. Musiken är offline.</string>
+    <string name="update_beta">Inkludera betaversioner</string>
+    <string name="update_check">Sök efter uppdateringar</string>
+    <string name="update_latest">Du har den senaste versionen.</string>
+    <string name="update_failed">Kunde inte verifiera uppdateringen. Försök igen.</string>
+</resources>

@@ -12,3 +12,15 @@ internal data class ConverterPalette(
             0xFFECEBF0, 0xFF16161A, 0xFF55515D, 0xFF77717E)
     }
 }
+
+internal enum class ConverterTheme {
+    SYSTEM, LIGHT, DARK;
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+    companion object {
+        fun parse(value: String?): ConverterTheme = entries.firstOrNull { it.name == value } ?: SYSTEM
+    }
+}

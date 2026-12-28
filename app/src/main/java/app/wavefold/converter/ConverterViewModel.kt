@@ -78,26 +78,28 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
-    fun start(tree: Uri) {
+    fun start(tree: Uri, organizeLibrary: Boolean = false) {
         val snapshot = state.value
         if (snapshot.running || snapshot.loading || snapshot.tracks.isEmpty() || !available) return
         // Retain only the explicitly picked local destination for the lifetime of the batch.
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val already = app.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
-        if (tree.authority !in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents") ||
+        if (!LibraryOutput.allowedTree(tree) ||
             !runCatching { app.contentResolver.takePersistableUriPermission(tree, flags) }.isSuccess) {
             ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
             return
         }
-        val active = snapshot.tracks.filter { snapshot.results[it.localUri]?.state != LocalAudioConverter.State.SAVED }
+        val destinationKey = "$organizeLibrary:$tree"
+        val previous = snapshot.results.takeIf { snapshot.destinationKey == destinationKey }.orEmpty()
+        val active = snapshot.tracks.filter { previous[it.localUri]?.state != LocalAudioConverter.State.SAVED }
         if (active.isEmpty()) {
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
             return
         }
         ConversionSession.cancelPending = false
-        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already)
+        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary)
         ConversionSession.update { s -> s.copy(running = true, cancelled = false, error = null, current = null,
-            results = s.results.filterValues { it.state == LocalAudioConverter.State.SAVED }) }
+            destinationKey = destinationKey, results = previous.filterValues { it.state == LocalAudioConverter.State.SAVED }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null

@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">อัปเดต</string>
+    <string name="update_current">ติดตั้งแล้ว: %1$s</string>
+    <string name="update_show">รายละเอียด</string>
+    <string name="update_hide">ปิด</string>
+    <string name="update_available">เวอร์ชันใหม่: %1$s</string>
+    <string name="update_notice">เปิด Wavefold Converter เพื่ออัปเดต</string>
+    <string name="update_download">ดาวน์โหลดอัปเดต</string>
+    <string name="update_install">ติดตั้งอัปเดต</string>
+    <string name="update_permission">อนุญาตการติดตั้งจากแอปนี้ แล้วแตะติดตั้งอัปเดตอีกครั้ง</string>
+    <string name="update_auto">ตรวจสอบอัตโนมัติ</string>
+    <string name="update_privacy">ตรวจสอบเฉพาะ GitHub ทางการ เพลงยังคงออฟไลน์</string>
+    <string name="update_beta">รวมเวอร์ชันเบตา</string>
+    <string name="update_check">ตรวจสอบอัปเดต</string>
+    <string name="update_latest">คุณใช้เวอร์ชันล่าสุดแล้ว</string>
+    <string name="update_failed">ไม่สามารถตรวจสอบอัปเดตได้ โปรดลองอีกครั้ง</string>
+</resources>

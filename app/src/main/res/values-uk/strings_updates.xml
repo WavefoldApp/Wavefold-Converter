@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Оновлення</string>
+    <string name="update_current">Встановлено: %1$s</string>
+    <string name="update_show">Деталі</string>
+    <string name="update_hide">Закрити</string>
+    <string name="update_available">Нова версія: %1$s</string>
+    <string name="update_notice">Відкрийте Wavefold Converter для оновлення.</string>
+    <string name="update_download">Завантажити оновлення</string>
+    <string name="update_install">Встановити оновлення</string>
+    <string name="update_permission">Дозвольте встановлення із застосунку й натисніть Встановити оновлення ще раз.</string>
+    <string name="update_auto">Перевіряти автоматично</string>
+    <string name="update_privacy">Перевіряється лише офіційний репозиторій GitHub. Музика лишається офлайн.</string>
+    <string name="update_beta">Включати бета-версії</string>
+    <string name="update_check">Перевірити оновлення</string>
+    <string name="update_latest">Встановлено останню версію.</string>
+    <string name="update_failed">Не вдалося перевірити оновлення. Спробуйте ще раз.</string>
+</resources>

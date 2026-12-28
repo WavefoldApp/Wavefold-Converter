@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Pembaruan</string>
+    <string name="update_current">Terpasang: %1$s</string>
+    <string name="update_show">Detail</string>
+    <string name="update_hide">Tutup</string>
+    <string name="update_available">Versi baru: %1$s</string>
+    <string name="update_notice">Buka Wavefold Converter untuk memperbarui.</string>
+    <string name="update_download">Unduh pembaruan</string>
+    <string name="update_install">Instal pembaruan</string>
+    <string name="update_permission">Izinkan instalasi dari aplikasi ini lalu ketuk Instal pembaruan lagi.</string>
+    <string name="update_auto">Periksa otomatis</string>
+    <string name="update_privacy">Hanya memeriksa repositori GitHub resmi. Musik tetap offline.</string>
+    <string name="update_beta">Sertakan versi beta</string>
+    <string name="update_check">Periksa pembaruan</string>
+    <string name="update_latest">Versi Anda terbaru.</string>
+    <string name="update_failed">Pembaruan tidak dapat diverifikasi. Coba lagi.</string>
+</resources>

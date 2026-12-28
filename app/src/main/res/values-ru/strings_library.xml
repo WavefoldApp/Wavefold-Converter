@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Неизвестный исполнитель</string>
+    <string name="library_unknown_album">Неизвестный альбом</string>
+    <string name="library_destination">Библиотека Wavefold</string>
+    <string name="library_destination_hint">Выберите папку локальной библиотеки Wavefold. Треки сохраняются в подпапках исполнителя/альбома.</string>
+    <string name="library_destination_action">Выбрать библиотеку и конвертировать</string>
+</resources>

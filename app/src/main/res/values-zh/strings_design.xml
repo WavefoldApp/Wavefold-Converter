@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">队列</string>
+    <string name="queue_empty">所选文件和转换结果将显示在这里。</string>
+    <string name="destination_title">目标位置</string>
+    <string name="destination_folder">选择文件夹</string>
+    <string name="theme_title">外观</string>
+    <string name="theme_system">系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_title">设置</string>
+</resources>

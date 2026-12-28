@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Unbekannter Künstler</string>
+    <string name="library_unknown_album">Unbekanntes Album</string>
+    <string name="library_destination">Wavefold-Bibliothek</string>
+    <string name="library_destination_hint">Wähle den lokalen Wavefold-Bibliotheksordner. Titel werden in Künstler-/Album-Unterordnern gespeichert.</string>
+    <string name="library_destination_action">Bibliothek wählen und konvertieren</string>
+</resources>

@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">更新</string>
+    <string name="update_current">已安裝：%1$s</string>
+    <string name="update_show">詳細資料</string>
+    <string name="update_hide">關閉</string>
+    <string name="update_available">新版本：%1$s</string>
+    <string name="update_notice">開啟 Wavefold Converter 進行更新。</string>
+    <string name="update_download">下載更新</string>
+    <string name="update_install">安裝更新</string>
+    <string name="update_permission">請允許從此應用程式安裝，再點選安裝更新。</string>
+    <string name="update_auto">自動檢查</string>
+    <string name="update_privacy">僅檢查官方 GitHub 儲存庫，音樂維持離線。</string>
+    <string name="update_beta">包含測試版</string>
+    <string name="update_check">檢查更新</string>
+    <string name="update_latest">已是最新版本。</string>
+    <string name="update_failed">無法驗證更新，請重試。</string>
+</resources>

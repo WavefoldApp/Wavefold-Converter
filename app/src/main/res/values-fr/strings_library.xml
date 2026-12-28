@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Artiste inconnu</string>
+    <string name="library_unknown_album">Album inconnu</string>
+    <string name="library_destination">Bibliothèque Wavefold</string>
+    <string name="library_destination_hint">Choisissez le dossier de la bibliothèque locale Wavefold. Les pistes sont enregistrées dans des sous-dossiers artiste/album.</string>
+    <string name="library_destination_action">Choisir la bibliothèque et convertir</string>
+</resources>

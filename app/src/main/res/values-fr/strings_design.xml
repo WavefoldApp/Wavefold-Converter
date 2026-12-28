@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">File d’attente</string>
+    <string name="queue_empty">Votre sélection et les résultats de conversion apparaîtront ici.</string>
+    <string name="destination_title">Destination</string>
+    <string name="destination_folder">Choisir un dossier</string>
+    <string name="theme_title">Apparence</string>
+    <string name="theme_system">Système</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="settings_title">Paramètres</string>
+</resources>

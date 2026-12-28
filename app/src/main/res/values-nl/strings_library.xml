@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Onbekende artiest</string>
+    <string name="library_unknown_album">Onbekend album</string>
+    <string name="library_destination">Wavefold-bibliotheek</string>
+    <string name="library_destination_hint">Kies de lokale Wavefold-bibliotheekmap. Nummers worden opgeslagen in submappen per artiest/album.</string>
+    <string name="library_destination_action">Kies bibliotheek en converteer</string>
+</resources>

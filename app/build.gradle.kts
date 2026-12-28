@@ -9,8 +9,8 @@ android {
         applicationId = "app.wavefold.converter"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.10-beta"
+        versionCode = 3
+        versionName = "0.10-beta.1"
         ndk { abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64")) }
     }
     buildFeatures { compose = true }
@@ -33,7 +33,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation:1.10.0")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.animation:animation-core:1.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     testImplementation("junit:junit:4.13.2")
 }

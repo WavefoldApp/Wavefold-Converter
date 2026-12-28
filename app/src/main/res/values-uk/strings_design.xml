@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Черга</string>
+    <string name="queue_empty">Тут з’являться вибрані файли та результати конвертації.</string>
+    <string name="destination_title">Призначення</string>
+    <string name="destination_folder">Вибрати папку</string>
+    <string name="theme_title">Вигляд</string>
+    <string name="theme_system">Система</string>
+    <string name="theme_light">Світла</string>
+    <string name="theme_dark">Темна</string>
+    <string name="settings_title">Налаштування</string>
+</resources>

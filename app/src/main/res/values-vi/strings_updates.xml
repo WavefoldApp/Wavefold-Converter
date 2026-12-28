@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Cập nhật</string>
+    <string name="update_current">Đã cài: %1$s</string>
+    <string name="update_show">Chi tiết</string>
+    <string name="update_hide">Đóng</string>
+    <string name="update_available">Phiên bản mới: %1$s</string>
+    <string name="update_notice">Mở Wavefold Converter để cập nhật.</string>
+    <string name="update_download">Tải bản cập nhật</string>
+    <string name="update_install">Cài đặt bản cập nhật</string>
+    <string name="update_permission">Cho phép cài đặt từ ứng dụng này rồi chạm Cài đặt bản cập nhật lần nữa.</string>
+    <string name="update_auto">Tự động kiểm tra</string>
+    <string name="update_privacy">Chỉ kiểm tra kho GitHub chính thức. Nhạc vẫn ngoại tuyến.</string>
+    <string name="update_beta">Bao gồm phiên bản beta</string>
+    <string name="update_check">Kiểm tra cập nhật</string>
+    <string name="update_latest">Bạn đang dùng bản mới nhất.</string>
+    <string name="update_failed">Không thể xác minh bản cập nhật. Hãy thử lại.</string>
+</resources>

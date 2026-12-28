@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">Okänd artist</string>
+    <string name="library_unknown_album">Okänt album</string>
+    <string name="library_destination">Wavefold-bibliotek</string>
+    <string name="library_destination_hint">Välj den lokala Wavefold-biblioteksmappen. Spåren sparas i undermappar för artist/album.</string>
+    <string name="library_destination_action">Välj bibliotek och konvertera</string>
+</resources>

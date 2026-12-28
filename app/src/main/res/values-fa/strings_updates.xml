@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">به‌روزرسانی‌ها</string>
+    <string name="update_current">نصب‌شده: %1$s</string>
+    <string name="update_show">جزئیات</string>
+    <string name="update_hide">بستن</string>
+    <string name="update_available">نسخه جدید: %1$s</string>
+    <string name="update_notice">برای به‌روزرسانی Wavefold Converter را باز کنید.</string>
+    <string name="update_download">دانلود به‌روزرسانی</string>
+    <string name="update_install">نصب به‌روزرسانی</string>
+    <string name="update_permission">اجازه نصب از این برنامه را بدهید و دوباره نصب به‌روزرسانی را بزنید.</string>
+    <string name="update_auto">بررسی خودکار</string>
+    <string name="update_privacy">فقط مخزن رسمی GitHub بررسی می‌شود. موسیقی آفلاین می‌ماند.</string>
+    <string name="update_beta">شامل نسخه‌های بتا</string>
+    <string name="update_check">بررسی به‌روزرسانی</string>
+    <string name="update_latest">آخرین نسخه نصب است.</string>
+    <string name="update_failed">تأیید به‌روزرسانی ممکن نبود. دوباره تلاش کنید.</string>
+</resources>

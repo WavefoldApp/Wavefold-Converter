@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Coda</string>
+    <string name="queue_empty">La selezione e i risultati della conversione appariranno qui.</string>
+    <string name="destination_title">Destinazione</string>
+    <string name="destination_folder">Scegli una cartella</string>
+    <string name="theme_title">Aspetto</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="settings_title">Impostazioni</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">未知艺人</string>
+    <string name="library_unknown_album">未知专辑</string>
+    <string name="library_destination">Wavefold 音乐库</string>
+    <string name="library_destination_hint">选择本地 Wavefold 音乐库文件夹。曲目将保存到艺人/专辑子文件夹。</string>
+    <string name="library_destination_action">选择音乐库并转换</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_unknown_artist">هنرمند ناشناخته</string>
+    <string name="library_unknown_album">آلبوم ناشناخته</string>
+    <string name="library_destination">کتابخانه Wavefold</string>
+    <string name="library_destination_hint">پوشه کتابخانه محلی Wavefold را انتخاب کنید. آهنگ‌ها در زیرپوشه‌های هنرمند/آلبوم ذخیره می‌شوند.</string>
+    <string name="library_destination_action">انتخاب کتابخانه و تبدیل</string>
+</resources>

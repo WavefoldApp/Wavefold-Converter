@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Kolejka</string>
+    <string name="queue_empty">Tutaj pojawią się wybrane utwory i wyniki konwersji.</string>
+    <string name="destination_title">Miejsce docelowe</string>
+    <string name="destination_folder">Wybierz folder</string>
+    <string name="theme_title">Wygląd</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Jasny</string>
+    <string name="theme_dark">Ciemny</string>
+    <string name="settings_title">Ustawienia</string>
+</resources>

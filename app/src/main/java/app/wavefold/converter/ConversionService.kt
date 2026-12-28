@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
+import java.text.NumberFormat
 import kotlinx.coroutines.*
 
 /** Explicitly user-initiated local encoding, allowed to continue with the UI closed. */
@@ -18,6 +20,21 @@ class ConversionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private var lastNotice = 0L
+    private var lastFrame: NoticeFrame? = null
+    private var pendingNotice: Job? = null
+
+    private data class NoticeFrame(
+        val processed: Int, val total: Int, val percent: Int,
+        val activeUri: String?, val activeTitle: String?, val activePercent: Int,
+    ) {
+        companion object {
+            fun from(snapshot: QueueSnapshot): NoticeFrame {
+                val p = BatchProgress.from(snapshot)
+                return NoticeFrame(p.processed, p.total, p.percent,
+                    p.active?.localUri, p.active?.title, p.activePercent)
+            }
+        }
+    }
     private var cancelRequested = false
     private val notifications get() = getSystemService(NotificationManager::class.java)
 
@@ -36,6 +53,7 @@ class ConversionService : Service() {
             if (job != null) return START_NOT_STICKY
         }
         if (job?.isActive == true) return START_NOT_STICKY
+        if (intent?.action != CANCEL) cancelRequested = false
         val request = ConversionSession.pending
         if (request == null) {
             stopSelf()
@@ -43,12 +61,15 @@ class ConversionService : Service() {
         }
         ConversionSession.pending = null
         try {
-            val initial = notification()
+            val frame = NoticeFrame.from(ConversionSession.state.value)
+            val initial = notification(frame)
             if (Build.VERSION.SDK_INT >= 35)
                 startForeground(NOTICE, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
             else if (Build.VERSION.SDK_INT >= 29)
                 startForeground(NOTICE, initial, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             else startForeground(NOTICE, initial)
+            lastFrame = frame
+            lastNotice = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
             releaseTree(request)
             ConversionSession.update { it.copy(running = false, error = getString(R.string.failed)) }
@@ -66,13 +87,17 @@ class ConversionService : Service() {
                 lock.acquire(6L * 60 * 60 * 1000)
                 LocalAudioConverter.convert(this@ConversionService, request.tracks, request.format, request.tree,
                     onProgress = { p -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(current = p) }
+                        ConversionSession.update { it.copy(current = BatchProgress.acceptProgress(it, p)) }
                         refreshNotice()
                     } },
                     onResult = { r -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(results = it.results + (r.song.localUri to r)) }
+                        ConversionSession.update {
+                            it.copy(results = it.results + (r.song.localUri to r),
+                                current = it.current.takeUnless { progress -> progress?.song?.localUri == r.song.localUri })
+                        }
                         refreshNotice(true)
-                    } })
+                    } },
+                    organizeLibrary = request.organizeLibrary)
             } catch (_: CancellationException) {
                 ConversionSession.update { it.copy(cancelled = true) }
             } catch (_: Exception) {
@@ -83,6 +108,8 @@ class ConversionService : Service() {
                 ConversionSession.cancel = null
                 ConversionSession.cancelPending = false
                 ConversionSession.update { it.copy(running = false, current = null) }
+                pendingNotice?.cancel()
+                pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 showCompletion()
                 stopSelf()
@@ -100,53 +127,77 @@ class ConversionService : Service() {
         }
     }
 
-    private fun notification(): Notification {
-        val s = ConversionSession.state.value
-        val completed = s.results.size
-        val p = s.current?.takeUnless { s.results.containsKey(it.song.localUri) }?.fraction ?: 0f
-        val total = s.tracks.size.coerceAtLeast(1)
-        val progress = (((completed + p.coerceIn(0f, 0.99f)) / total.toFloat()) * 100).toInt().coerceIn(0,100)
+    private fun notification(frame: NoticeFrame): Notification {
+        val number = NumberFormat.getIntegerInstance()
+        val percent = NumberFormat.getPercentInstance()
+        fun fmtPercent(value: Int) = percent.format(value / 100.0)
+        val count = "${number.format(frame.processed)}/${number.format(frame.total)}"
+        val title = "${getString(R.string.converting)} · $count · ${fmtPercent(frame.percent)}"
+        val activeText = frame.activeTitle?.let { "$it · ${fmtPercent(frame.activePercent)}" }
+            ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val cancel = PendingIntent.getService(this, 1, Intent(this, ConversionService::class.java).setAction(CANCEL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle(getString(R.string.converting))
-            .setContentText(s.current?.song?.title ?: getString(R.string.queue_title))
+            .setContentTitle(title)
+            .setContentText(activeText)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
-            .setProgress(100, progress, false)
+            .setProgress(100, frame.percent, false)
             .addAction(Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())
             .build()
     }
 
-    @SuppressLint("MissingPermission")
     private fun refreshNotice(force: Boolean = false) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (force || now - lastNotice >= 800) {
-            lastNotice = now
-            if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                runCatching { notifications.notify(NOTICE, notification()) }
+        val snapshot = ConversionSession.state.value
+        if (!snapshot.running) return
+        val frame = NoticeFrame.from(snapshot)
+        if (frame == lastFrame && !force) return
+        val now = SystemClock.elapsedRealtime()
+        val boundary = frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri
+        val remaining = NOTICE_INTERVAL - (now - lastNotice)
+        if (force || boundary || remaining <= 0L) {
+            pendingNotice?.cancel()
+            pendingNotice = null
+            publishNotice(frame, now)
+        } else if (pendingNotice?.isActive != true) {
+            // Coalesce high-frequency encoder callbacks, but always deliver the newest state at
+            // the trailing edge (including if the progress callback stream pauses).
+            pendingNotice = scope.launch {
+                delay(remaining)
+                pendingNotice = null
+                refreshNotice()
+            }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun publishNotice(frame: NoticeFrame, now: Long) {
+        lastFrame = frame
+        lastNotice = now
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            runCatching { notifications.notify(NOTICE, notification(frame)) }
     }
 
     @SuppressLint("MissingPermission")
     private fun showCompletion() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val s = ConversionSession.state.value
-        val saved = s.results.values.count { it.state == LocalAudioConverter.State.SAVED }
+        val progress = BatchProgress.from(s)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val title = when {
-            s.cancelled -> getString(R.string.queue_stopped)
             s.error != null -> getString(R.string.failed)
+            s.cancelled -> getString(R.string.queue_stopped)
+            progress.saved == 0 -> getString(R.string.queue_not_converted)
             else -> getString(R.string.queue_converted)
         }
         val completed = Notification.Builder(this, CHANNEL)
             .setContentTitle(title)
-            .setContentText(getString(R.string.wavefold_convert_result, saved, s.results.size))
+            .setContentText(getString(R.string.wavefold_convert_result, progress.saved, progress.processed))
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
             .setContentIntent(open).setOnlyAlertOnce(true).setAutoCancel(true)
             .build()
@@ -167,5 +218,6 @@ class ConversionService : Service() {
         const val CANCEL = "app.wavefold.converter.CANCEL"
         private const val CHANNEL = "conversion"
         private const val NOTICE = 100
+        private const val NOTICE_INTERVAL = 200L
     }
 }

@@ -1,0 +1,17 @@
+<resources>
+    <string name="update_title">Atualizações</string>
+    <string name="update_current">Instalada: %1$s</string>
+    <string name="update_show">Detalhes</string>
+    <string name="update_hide">Fechar</string>
+    <string name="update_available">Nova versão: %1$s</string>
+    <string name="update_notice">Abra o Wavefold Converter para atualizar.</string>
+    <string name="update_download">Baixar atualização</string>
+    <string name="update_install">Instalar atualização</string>
+    <string name="update_permission">Permita instalar por este app e toque novamente em Instalar atualização.</string>
+    <string name="update_auto">Verificar automaticamente</string>
+    <string name="update_privacy">Consulta apenas o repositório oficial no GitHub. As músicas ficam offline.</string>
+    <string name="update_beta">Incluir versões beta</string>
+    <string name="update_check">Verificar atualizações</string>
+    <string name="update_latest">Você está na versão mais recente.</string>
+    <string name="update_failed">Não foi possível verificar a atualização. Tente novamente.</string>
+</resources>

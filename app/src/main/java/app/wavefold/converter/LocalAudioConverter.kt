@@ -43,21 +43,15 @@ internal object LocalAudioConverter {
         tree: Uri,
         onProgress: suspend (Progress) -> Unit,
         onResult: suspend (Result) -> Unit,
+        organizeLibrary: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         if (!serial.tryLock()) throw IllegalStateException("A conversion is already running")
         val folder = File(context.cacheDir, "audio-conversion")
         var temp: File? = null
         try {
             require(available(context)) { "Audio converter unavailable on this device" }
-            require(tree.authority == "com.android.externalstorage.documents" ||
-                tree.authority == "com.android.providers.downloads.documents") { "Choose an on-device folder" }
-            val parentId = DocumentsContract.getTreeDocumentId(tree)
-            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-            val occupied = HashSet<String>()
-            context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null, null, null)?.use { c -> while (c.moveToNext()) c.getString(0)?.let { occupied.add(it.lowercase()) } }
-                ?: error("Cannot read destination folder")
+            require(LibraryOutput.allowedTree(tree)) { "Choose an on-device folder" }
+            val destination = LibraryOutput(context, tree)
             folder.mkdirs()
             // Only remove abandoned converter directories, never user data.
             folder.listFiles()?.filter { it.isDirectory && it.name.startsWith("job-") &&
@@ -69,7 +63,7 @@ internal object LocalAudioConverter {
                 coroutineContext.ensureActive()
                 onProgress(Progress(index + 1, tracks.size, song, 0f))
                 val result = try {
-                    convertOne(context, song, target, parent, occupied, batchDir) { value ->
+                    convertOne(context, song, target, destination, organizeLibrary, batchDir) { value ->
                         onProgress(Progress(index + 1, tracks.size, song, value))
                     }
                 } catch (e: CancellationException) { throw e }
@@ -90,8 +84,8 @@ internal object LocalAudioConverter {
     }
 
     private suspend fun convertOne(
-        context: Context, song: Track, target: AudioConversionPolicy.Format, parent: Uri,
-        occupied: MutableSet<String>, dir: File, progress: suspend (Float) -> Unit,
+        context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
+        organizeLibrary: Boolean, dir: File, progress: suspend (Float) -> Unit,
     ): Result {
         val uri = Uri.parse(song.localUri)
         if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
@@ -108,10 +102,10 @@ internal object LocalAudioConverter {
                 }
             }.getOrNull()
             val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
-            // Query real format before copying; unsupported or identical formats never create output.
+            // Query actual format; a matching format is only exported unchanged in library mode.
             val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
-            if (audio.format == target) return Result(song, State.SAME_FORMAT)
-            if (target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
+            if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
+            if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
                 return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
 
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
@@ -121,7 +115,7 @@ internal object LocalAudioConverter {
             // The descriptor is opened read-only and kept alive while the child reads its own UID's
             // /proc fd path. Pipe-backed or restricted providers retain the previous staging path.
             var original: Metadata? = null
-            runCatching { cr.openFileDescriptor(uri, "r") }.getOrNull()?.use { descriptor ->
+            if (audio.format != target) runCatching { cr.openFileDescriptor(uri, "r") }.getOrNull()?.use { descriptor ->
                 val regular = runCatching { Os.fstat(descriptor.fileDescriptor) }.getOrNull()
                     ?.let { OsConstants.S_ISREG(it.st_mode) && it.st_size > 0 } == true
                 if (regular) {
@@ -147,16 +141,21 @@ internal object LocalAudioConverter {
                 input.use { incoming ->
                     source.outputStream().use { staged ->
                         copy(incoming, staged, dir) { count ->
-                            if (size > 0) progress((count.toDouble() / size).toFloat().coerceIn(0f, 1f) * 0.05f)
+                            if (size > 0) progress((count.toDouble() / size).toFloat().coerceIn(0f, 1f) * if (audio.format == target) 0.95f else 0.05f)
                         }
                     }
                 }
                 require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
                 coroutineContext.ensureActive()
                 original = metadata(source)
-                check(encode(context, source, output, log, audio, target, allowInputFallback = false) {
-                    progress(0.05f + it * (0.90f / 0.95f))
-                }) { "Audio encoding failed" }
+                if (audio.format == target) {
+                    if (size > 0) check(source.length() == size) { "Incomplete source copy" }
+                    check(source.renameTo(output)) { "Cannot prepare unchanged audio" }
+                } else {
+                    check(encode(context, source, output, log, audio, target, allowInputFallback = false) {
+                        progress(0.05f + it * (0.90f / 0.95f))
+                    }) { "Audio encoding failed" }
+                }
                 // No further source read is needed once metadata has been captured and the
                 // encoder has exited; release temporary storage before SAF export.
                 source.delete()
@@ -170,13 +169,13 @@ internal object LocalAudioConverter {
                 (originalMetadata.cover != null && !originalMetadata.cover.contentEquals(convertedTags.cover)))
                 error("Output could not preserve metadata or cover")
             coroutineContext.ensureActive()
-            val filename = AudioConversionPolicy.fileNameFromNormalizedNames(name, target, occupied)
-            created = DocumentsContract.createDocument(cr, parent, target.mime, filename)
-                ?: error("Cannot create destination file")
-            val destination = requireNotNull(created)
+            val folder = destination.folder(organizeLibrary,
+                originalMetadata.albumArtist, originalMetadata.artist, originalMetadata.album)
+            val (newUri, relativeName) = destination.create(folder, name, target)
+            created = newUri
             val outputSize = output.length()
             progress(0.95f)
-            cr.openOutputStream(destination, "w")?.use { destinationStream ->
+            cr.openOutputStream(newUri, "w")?.use { destinationStream ->
                 output.inputStream().use { encoded ->
                     copy(encoded, destinationStream) { count ->
                         progress(0.95f + (count.toDouble() / outputSize).toFloat().coerceIn(0f, 1f) * 0.04f)
@@ -184,13 +183,11 @@ internal object LocalAudioConverter {
                 }
             } ?: error("Cannot write destination file")
             committed = true
-            val savedName = runCatching { cr.query(destination, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } }.getOrNull() ?: filename
-            occupied.add(savedName.lowercase())
-            return Result(song, State.SAVED, savedName)
+            return Result(song, State.SAVED, relativeName)
         } finally {
-            if (!committed) created?.let { runCatching { DocumentsContract.deleteDocument(cr, it) } }
+            if (!committed) created?.let {
+                if (runCatching { DocumentsContract.deleteDocument(cr, it) }.getOrDefault(false)) destination.forget(it)
+            }
             source.delete(); output.delete(); log.delete()
         }
     }
@@ -281,7 +278,10 @@ internal object LocalAudioConverter {
         finally { extractor.release() }
     }
 
-    private data class Metadata(val tags: Map<LocalMetadataEdit.Field, String>, val cover: ByteArray?)
+    private data class Metadata(
+        val tags: Map<LocalMetadataEdit.Field, String>, val cover: ByteArray?,
+        val albumArtist: String?, val artist: String?, val album: String?,
+    )
     private fun metadata(file: File): Metadata {
         val reader = MediaMetadataRetriever()
         try {
@@ -294,7 +294,11 @@ internal object LocalAudioConverter {
             }
             val cover = reader.embeddedPicture
             require(cover == null || cover.size <= 16 * 1024 * 1024) { "Embedded cover is too large" }
-            return Metadata(tags, cover)
+            return Metadata(tags, cover,
+                tags[LocalMetadataEdit.Field.ALBUM_ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                tags[LocalMetadataEdit.Field.ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                tags[LocalMetadataEdit.Field.ALBUM] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+            )
         } finally { reader.release() }
     }
 

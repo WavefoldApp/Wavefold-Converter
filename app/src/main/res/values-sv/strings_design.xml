@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Kö</string>
+    <string name="queue_empty">Ditt val och konverteringsresultat visas här.</string>
+    <string name="destination_title">Mål</string>
+    <string name="destination_folder">Välj en mapp</string>
+    <string name="theme_title">Utseende</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Ljust</string>
+    <string name="theme_dark">Mörkt</string>
+    <string name="settings_title">Inställningar</string>
+</resources>

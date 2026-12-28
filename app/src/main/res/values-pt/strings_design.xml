@@ -1,0 +1,11 @@
+<resources>
+    <string name="nav_queue">Fila</string>
+    <string name="queue_empty">Suas músicas selecionadas e os resultados da conversão aparecerão aqui.</string>
+    <string name="destination_title">Destino</string>
+    <string name="destination_folder">Escolher uma pasta</string>
+    <string name="theme_title">Aparência</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="settings_title">Configurações</string>
+</resources>
