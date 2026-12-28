@@ -8,7 +8,7 @@
 Conversor de áudio Android independente do player Wavefold, sem conta,
 conexão obrigatória ou acesso amplo aos arquivos do dispositivo.
 
-## v0.10-beta.2 (desenvolvimento)
+## v0.10-beta.3 (desenvolvimento)
 - Seleção de várias faixas MP3 ou FLAC.
 - Conversão MP3 para FLAC de 24 bits e FLAC para MP3 de até 320 kbps.
 - Preserva tags compatíveis e capa incorporada, verificando antes de exportar.
@@ -17,7 +17,7 @@ conexão obrigatória ou acesso amplo aos arquivos do dispositivo.
 - Conversão em segundo plano, iniciada pelo usuário e independente da tela. O serviço de primeiro plano exibe progresso e opção de cancelar na notificação, quando permitida.
 - Interface própria Wavefold em Compose Foundation, navegação flutuante, progresso animado e modos claro, escuro e sistema.
 - O progresso da fila é compartilhado com a notificação de conversão.
-- Destino opcional da biblioteca Wavefold usa a pasta local escolhida e organiza por artista do álbum/álbum, sem substituir os originais.
+- Escolha e salve a pasta de destino mesmo antes de adicionar faixas. O destino opcional da biblioteca Wavefold usa a pasta local escolhida e organiza por artista do álbum/álbum, sem substituir os originais.
 - Menor esforço de CPU na compressão FLAC sem perdas e leitura direta dos documentos locais quando suportada, sem reduzir intencionalmente a qualidade do áudio decodificado.
 
 MP3 é um formato com perdas. Converter MP3 para FLAC não recupera os dados

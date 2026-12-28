@@ -192,6 +192,21 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertIn("BatchProgress.from", ui)
         self.assertIn("BatchProgress.from", (source / "ConversionService.kt").read_text())
 
+    def test_folder_picker_is_independent_of_conversion_and_symbol_has_no_background(self):
+        source = ROOT / "app/src/main/java/app/wavefold/converter"
+        ui = (source / "MainActivity.kt").read_text()
+        self.assertIn("LocalFolderPicker", ui)
+        self.assertIn("vm.selectDestination(uri, pickedMode)", ui)
+        self.assertNotIn("vm.start(uri, pickedMode)", ui)
+        self.assertIn("if (destinations[true] == null) pickFolder(true)", ui)
+        self.assertIn("enabled = !s.running", ui)
+        self.assertIn("vm.startSelected", ui)
+        self.assertIn("R.drawable.ic_wavefold_symbol", ui)
+        self.assertNotIn("R.mipmap.ic_converter", ui)
+        symbol = ElementTree.parse(ROOT / "app/src/main/res/drawable/ic_wavefold_symbol.xml").getroot()
+        self.assertEqual(symbol.tag, "vector")
+        self.assertEqual(len(symbol.findall(".//path")), 1)
+
     def test_library_export_is_scoped_to_local_saf_tree(self):
         source = ROOT / "app/src/main/java/app/wavefold/converter"
         output = (source / "LibraryOutput.kt").read_text()

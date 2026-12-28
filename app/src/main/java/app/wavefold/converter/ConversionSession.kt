@@ -15,6 +15,12 @@ internal data class QueueSnapshot(
     val cancelled: Boolean = false,
     val destinationKey: String? = null,
 ) {
+    fun hasWorkFor(selectedUri: String?, organize: Boolean): Boolean {
+        if (selectedUri == null || tracks.isEmpty()) return false
+        if (destinationKey != "$organize:$selectedUri") return true
+        return tracks.any { results[it.localUri]?.state != LocalAudioConverter.State.SAVED }
+    }
+
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
         LocalAudioConverter.State.SAME_FORMAT -> QueuePhase.SKIPPED

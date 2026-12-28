@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -109,6 +110,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private class LocalFolderPicker : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: Uri?): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
 private class LocalAudioPicker : ActivityResultContracts.OpenMultipleDocuments() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -124,11 +130,20 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     BackHandler(enabled = page.isSettingsDetail) { page = Page.SETTINGS }
     var organize by rememberSaveable { mutableStateOf(false) }
     var pickedMode by rememberSaveable { mutableStateOf(false) }
+    var pendingStartMode by rememberSaveable { mutableStateOf(false) }
+    val destinations by vm.destinations.collectAsState()
+    val selected = destinations[organize]
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) { vm.start(uri, pickedMode); page = Page.QUEUE }
+    val folder = rememberLauncherForActivityResult(LocalFolderPicker()) { uri ->
+        if (uri != null) vm.selectDestination(uri, pickedMode)
     }
-    val noticePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { folder.launch(null) }
+    fun pickFolder(mode: Boolean) {
+        pickedMode = mode
+        folder.launch(destinations[mode]?.uri?.let(Uri::parse))
+    }
+    val noticePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (vm.startSelected(pendingStartMode)) page = Page.QUEUE
+    }
     var askCancel by rememberSaveable { mutableStateOf(false) }
     if (askCancel) Dialog(onDismissRequest = { askCancel = false }) {
         CardBlock {
@@ -166,7 +181,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                             Glyph("back", c.primary)
                             WaveText(stringResource(R.string.settings_title), color = c.primary, bold = true)
                         }
-                    } else WaveText("WAVEFOLD", color = c.primary, size = 13, bold = true)
+                    } else WavefoldSymbol(Modifier.size(width = 40.dp, height = 26.dp))
                     WaveText(stringResource(when(page) {
                         Page.CONVERTER -> R.string.converter_title
                         Page.QUEUE -> R.string.nav_queue
@@ -217,8 +232,15 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                     CardBlock {
                         Heading(stringResource(R.string.destination_title))
                         Choice(stringResource(R.string.destination_folder), !organize, !s.running, Modifier.fillMaxWidth()) { organize = false }
-                        Choice(stringResource(R.string.library_destination), organize, !s.running, Modifier.fillMaxWidth()) { organize = true }
+                        Choice(stringResource(R.string.library_destination), organize, !s.running, Modifier.fillMaxWidth()) {
+                            organize = true
+                            if (destinations[true] == null) pickFolder(true)
+                        }
                         if (organize) WaveText(stringResource(R.string.library_destination_hint), secondary = true, size = 13)
+                        selected?.let { WaveText(it.label, color = c.primary, size = 13, maxLines = 3) }
+                        Action(stringResource(R.string.destination_folder), primary = false, enabled = !s.running) {
+                            pickFolder(organize)
+                        }
                     }
                 }
             }
@@ -279,14 +301,18 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         }
         if (page.showsConversionActions) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action(stringResource(if (s.running) R.string.cancel else if (organize) R.string.library_destination_action else R.string.wavefold_convert_choose_folder),
-                enabled = s.running || (!s.loading && (waiting.isNotEmpty() || skipped.isNotEmpty() || (organize && s.tracks.isNotEmpty())) && vm.available)) {
+            val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize) {
+                s.hasWorkFor(selected?.uri, organize)
+            }
+            Action(stringResource(if (s.running) R.string.cancel else if (selected == null) R.string.destination_folder else R.string.wavefold_convert_audio),
+                enabled = s.running || selected == null || (!s.loading && hasWork && vm.available)) {
                 if (s.running) askCancel = true
+                else if (selected == null) pickFolder(organize)
                 else {
-                    pickedMode = organize
+                    pendingStartMode = organize
                     if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else folder.launch(null)
+                    else if (vm.startSelected(organize)) page = Page.QUEUE
                 }
             }
         }
@@ -306,11 +332,15 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     }
 }
 
+@Composable private fun WavefoldSymbol(modifier: Modifier = Modifier) {
+    Image(painterResource(R.drawable.ic_wavefold_symbol), contentDescription = null,
+        modifier = modifier, colorFilter = ColorFilter.tint(LocalPalette.current.primary))
+}
+
 @Composable private fun AboutCard(version: String) {
     val context = LocalContext.current
     CardBlock {
-        Image(painterResource(R.mipmap.ic_converter), contentDescription = null,
-            modifier = Modifier.size(80.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(22.dp)))
+        WavefoldSymbol(Modifier.size(width = 84.dp, height = 54.dp).align(Alignment.CenterHorizontally))
         WaveText(stringResource(R.string.app_name), Modifier.fillMaxWidth(), size = 24, bold = true, center = true)
         WaveText(stringResource(R.string.update_current, version), Modifier.fillMaxWidth(), secondary = true, center = true)
         WaveText(stringResource(R.string.converter_subtitle), Modifier.fillMaxWidth(), secondary = true, center = true)

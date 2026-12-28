@@ -4,16 +4,88 @@ import android.app.Application
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class DestinationSelection(val uri: String, val label: String)
 
 internal class ConverterViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     val state = ConversionSession.state
+    private val destinationPrefs = app.getSharedPreferences("destinations", android.content.Context.MODE_PRIVATE)
+    private val destinationFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    private fun destinationPreference(organize: Boolean) = if (organize) "wavefold_library" else "folder"
+    private fun hasTreeGrant(tree: Uri) = app.contentResolver.persistedUriPermissions.any {
+        it.uri == tree && it.isReadPermission && it.isWritePermission
+    }
+    private fun describe(tree: Uri): DestinationSelection {
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        // Show the selected local relative path where the provider supplies one.
+        val label = if (tree.authority == "com.android.externalstorage.documents") id.substringAfter(':', id).ifBlank { id } else id
+        return DestinationSelection(tree.toString(), label)
+    }
+    private fun loadDestinations(): Map<Boolean, DestinationSelection> = buildMap {
+        for (mode in listOf(false, true)) {
+            val saved = destinationPrefs.getString(destinationPreference(mode), null) ?: continue
+            val selection = runCatching {
+                val uri = Uri.parse(saved)
+                if (LibraryOutput.allowedTree(uri) && hasTreeGrant(uri)) describe(uri) else null
+            }.getOrNull()
+            if (selection != null) put(mode, selection)
+            else destinationPrefs.edit().remove(destinationPreference(mode)).apply()
+        }
+    }
+    private val mutableDestinations = MutableStateFlow(loadDestinations())
+    val destinations = mutableDestinations.asStateFlow()
+
+    fun selectDestination(tree: Uri, organizeLibrary: Boolean) {
+        if (state.value.running) return
+        if (!LibraryOutput.allowedTree(tree)) {
+            ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
+            return
+        }
+        val already = hasTreeGrant(tree)
+        val selection = runCatching {
+            if (!already) app.contentResolver.takePersistableUriPermission(tree, destinationFlags)
+            check(hasTreeGrant(tree))
+            describe(tree)
+        }.getOrNull()
+        if (selection == null) {
+            if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, destinationFlags) }
+            ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
+            return
+        }
+        val old = mutableDestinations.value[organizeLibrary]
+        val next = mutableDestinations.value + (organizeLibrary to selection)
+        destinationPrefs.edit().putString(destinationPreference(organizeLibrary), selection.uri).apply()
+        mutableDestinations.value = next
+        // A folder shared by both modes remains authorized; release only a replaced grant.
+        if (old != null && next.values.none { it.uri == old.uri }) {
+            runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old.uri), destinationFlags) }
+        }
+        ConversionSession.update { it.copy(error = null) }
+    }
+
+    fun startSelected(organizeLibrary: Boolean): Boolean {
+        val selection = mutableDestinations.value[organizeLibrary] ?: return false
+        val tree = Uri.parse(selection.uri)
+        if (!hasTreeGrant(tree)) {
+            mutableDestinations.value = mutableDestinations.value - organizeLibrary
+            destinationPrefs.edit().remove(destinationPreference(organizeLibrary)).apply()
+            ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
+            return false
+        }
+        start(tree, organizeLibrary)
+        return state.value.running
+    }
+
     val available get() = LocalAudioConverter.available(app)
     fun choose(format: AudioConversionPolicy.Format) {
         ConversionSession.update { if (!it.running && it.target != format) it.copy(target = format, results = emptyMap(), cancelled = false, error = null) else it }
@@ -85,7 +157,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val already = app.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission }
         if (!LibraryOutput.allowedTree(tree) ||
-            !runCatching { app.contentResolver.takePersistableUriPermission(tree, flags) }.isSuccess) {
+            (!already && !runCatching { app.contentResolver.takePersistableUriPermission(tree, flags) }.isSuccess)) {
             ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
             return
         }

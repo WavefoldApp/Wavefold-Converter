@@ -2,12 +2,28 @@ package app.wavefold.converter
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ConversionQueueTest {
     private val first = Track("First", "content://media/1", "Artist")
     private val second = Track("Second", "content://media/2")
     private val selected = QueueSnapshot(tracks = listOf(first, second))
+
+    @Test fun destinationSelectionDoesNotRequireAnyWorkAndChangedFolderCanExportAgain() {
+        val target = "content://com.android.externalstorage.documents/tree/primary%3AMusic"
+        val different = "content://com.android.externalstorage.documents/tree/primary%3AOther"
+        assertFalse(QueueSnapshot().hasWorkFor(target, true))
+        assertFalse(selected.hasWorkFor(null, true))
+        assertTrue(selected.hasWorkFor(target, true))
+        val completed = selected.copy(destinationKey = "true:$target", results = selected.tracks.associate {
+            it.localUri to LocalAudioConverter.Result(it, LocalAudioConverter.State.SAVED, it.title)
+        })
+        assertFalse(completed.hasWorkFor(target, true))
+        assertTrue(completed.hasWorkFor(different, true))
+        assertTrue(completed.hasWorkFor(target, false))
+        assertTrue(completed.copy(results = completed.results - second.localUri).hasWorkFor(target, true))
+    }
 
     @Test fun queueUsesActualFileProgressAndKeepsCompletedSeparate() {
         assertEquals(QueuePhase.READY, selected.phase(first))
