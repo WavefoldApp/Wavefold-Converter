@@ -8,4 +8,5 @@
     <string name="theme_light">Світла</string>
     <string name="theme_dark">Темна</string>
     <string name="settings_title">Налаштування</string>
+    <string name="about_title">Про застосунок</string>
 </resources>

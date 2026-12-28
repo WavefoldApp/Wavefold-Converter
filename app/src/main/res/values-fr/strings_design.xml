@@ -8,4 +8,5 @@
     <string name="theme_light">Clair</string>
     <string name="theme_dark">Sombre</string>
     <string name="settings_title">Paramètres</string>
+    <string name="about_title">À propos</string>
 </resources>

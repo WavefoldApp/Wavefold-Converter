@@ -8,4 +8,5 @@
     <string name="theme_light">Licht</string>
     <string name="theme_dark">Donker</string>
     <string name="settings_title">Instellingen</string>
+    <string name="about_title">Over de app</string>
 </resources>

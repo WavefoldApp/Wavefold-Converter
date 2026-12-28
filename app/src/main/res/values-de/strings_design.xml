@@ -8,4 +8,5 @@
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
     <string name="settings_title">Einstellungen</string>
+    <string name="about_title">Über die App</string>
 </resources>

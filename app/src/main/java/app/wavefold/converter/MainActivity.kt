@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.LruCache
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -68,7 +71,17 @@ private data class Colors(val palette: ConverterPalette) {
     val error = primary
 }
 private val LocalPalette = staticCompositionLocalOf { Colors(ConverterPalette.Light) }
-private enum class Page { CONVERTER, QUEUE, SETTINGS }
+internal enum class Page {
+    CONVERTER, QUEUE, SETTINGS, ABOUT, UPDATES;
+
+    val tab: Page get() = if (this == ABOUT || this == UPDATES) SETTINGS else this
+    val isSettingsDetail: Boolean get() = this == ABOUT || this == UPDATES
+    val showsConversionActions: Boolean get() = tab != SETTINGS
+
+    companion object {
+        val tabs = listOf(CONVERTER, QUEUE, SETTINGS)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,6 +121,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val context = LocalContext.current
     val updates by AppUpdates.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(Page.CONVERTER) }
+    BackHandler(enabled = page.isSettingsDetail) { page = Page.SETTINGS }
     var organize by rememberSaveable { mutableStateOf(false) }
     var pickedMode by rememberSaveable { mutableStateOf(false) }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
@@ -138,15 +152,27 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val converted = groups[1].orEmpty()
     val skipped = groups[2].orEmpty()
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        val listState = key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WaveText("WAVEFOLD", color = c.primary, size = 13, bold = true)
+                    if (page.isSettingsDetail) {
+                        Row(Modifier.clip(RoundedCornerShape(18.dp))
+                            .clickable(role = Role.Button) { page = Page.SETTINGS }
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Glyph("back", c.primary)
+                            WaveText(stringResource(R.string.settings_title), color = c.primary, bold = true)
+                        }
+                    } else WaveText("WAVEFOLD", color = c.primary, size = 13, bold = true)
                     WaveText(stringResource(when(page) {
                         Page.CONVERTER -> R.string.converter_title
                         Page.QUEUE -> R.string.nav_queue
                         Page.SETTINGS -> R.string.settings_title
+                        Page.ABOUT -> R.string.about_title
+                        Page.UPDATES -> R.string.update_title
                     }), size = 34, bold = true)
                     if (page == Page.CONVERTER) WaveText(stringResource(R.string.converter_subtitle), secondary = true)
                 }
@@ -156,7 +182,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                     item {
                         CardBlock {
                             WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
-                            Action(stringResource(R.string.update_title), primary = false) { page = Page.SETTINGS }
+                            Action(stringResource(R.string.update_title), primary = false) { page = Page.UPDATES }
                         }
                     }
                 }
@@ -212,7 +238,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                     }
                 }
             }
-            if (page != Page.SETTINGS) {
+            if (page.showsConversionActions) {
                 s.error?.let { error -> item { WaveText(error, color = c.error) } }
                 if (!vm.available) item { WaveText(stringResource(R.string.wavefold_convert_unavailable), color = c.error) }
                 if (s.cancelled) item { WaveText(stringResource(R.string.wavefold_convert_cancelled), secondary = true) }
@@ -240,11 +266,18 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         }
                     }
                 }
-                item { UpdatesCard(s.running) }
-                item { WaveText(stringResource(R.string.offline_footer), secondary = true, size = 12, modifier = Modifier.fillMaxWidth(), center = true) }
+                item {
+                    CardBlock {
+                        SettingsRow(stringResource(R.string.about_title), "info") { page = Page.ABOUT }
+                        Spacer(Modifier.fillMaxWidth().height(1.dp).background(c.outline.copy(alpha = .25f)))
+                        SettingsRow(stringResource(R.string.update_title), "update", updates.newest?.tag) { page = Page.UPDATES }
+                    }
+                }
             }
+            if (page == Page.ABOUT) item { AboutCard(updates.installed) }
+            if (page == Page.UPDATES) item { UpdatesCard(s.running) }
         }
-        if (page != Page.SETTINGS) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+        if (page.showsConversionActions) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Action(stringResource(if (s.running) R.string.cancel else if (organize) R.string.library_destination_action else R.string.wavefold_convert_choose_folder),
                 enabled = s.running || (!s.loading && (waiting.isNotEmpty() || skipped.isNotEmpty() || (organize && s.tracks.isNotEmpty())) && vm.available)) {
@@ -258,6 +291,33 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             }
         }
         FloatingNav(page) { page = it }
+    }
+}
+
+@Composable private fun SettingsRow(title: String, icon: String, badge: String? = null, open: () -> Unit) {
+    val c = LocalPalette.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+        .clickable(role = Role.Button, onClick = open).padding(horizontal = 6.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Glyph(icon, c.primary)
+        WaveText(title, Modifier.weight(1f), bold = true)
+        if (badge != null) WaveText(badge, color = c.primary, size = 12, maxLines = 1)
+        Glyph("forward", c.onSurfaceVariant, Modifier.size(18.dp))
+    }
+}
+
+@Composable private fun AboutCard(version: String) {
+    val context = LocalContext.current
+    CardBlock {
+        Image(painterResource(R.mipmap.ic_converter), contentDescription = null,
+            modifier = Modifier.size(80.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(22.dp)))
+        WaveText(stringResource(R.string.app_name), Modifier.fillMaxWidth(), size = 24, bold = true, center = true)
+        WaveText(stringResource(R.string.update_current, version), Modifier.fillMaxWidth(), secondary = true, center = true)
+        WaveText(stringResource(R.string.converter_subtitle), Modifier.fillMaxWidth(), secondary = true, center = true)
+        Action("GitHub", primary = false) {
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/WavefoldApp/Wavefold-Converter"))) }
+        }
+        WaveText(stringResource(R.string.offline_footer), Modifier.fillMaxWidth(), size = 12, secondary = true, center = true)
     }
 }
 
@@ -382,19 +442,19 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
         .shadow(10.dp, capsule).clip(capsule).background(c.surface).border(1.dp, c.outline.copy(alpha = .25f), capsule).padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Page.entries.forEach { item ->
+        Page.tabs.forEach { item ->
             val label = stringResource(when (item) {
                 Page.CONVERTER -> R.string.converter_title
                 Page.QUEUE -> R.string.nav_queue
-                Page.SETTINGS -> R.string.settings_title
+                Page.SETTINGS, Page.ABOUT, Page.UPDATES -> R.string.settings_title
             })
-            val selected = item == page
+            val selected = item == page.tab
             val fg = if (selected) c.primary else c.onSurfaceVariant
             Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(25.dp))
                 .background(if (selected) c.surfaceVariant else Color.Transparent)
                 .selectable(selected, role = Role.Tab) { choose(item) }.padding(horizontal = 3.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Glyph(when(item) { Page.CONVERTER -> "convert"; Page.QUEUE -> "queue"; Page.SETTINGS -> "settings" }, fg)
+                Glyph(when(item) { Page.CONVERTER -> "convert"; Page.QUEUE -> "queue"; Page.SETTINGS, Page.ABOUT, Page.UPDATES -> "settings" }, fg)
                 WaveText(label, color = fg, size = 12, bold = selected, center = true, maxLines = 3)
             }
         }
@@ -408,6 +468,21 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
         val line = 1.8.dp.toPx()
         fun l(x: Float, y: Float, e: Float, f: Float) = drawLine(color, Offset(w*x,h*y),Offset(w*e,h*f),line,StrokeCap.Round)
         when (kind) {
+            "back", "forward" -> {
+                val left = (kind == "back") != (layoutDirection == LayoutDirection.Rtl)
+                val edge = if (left) .24f else .76f
+                val inner = if (left) .68f else .32f
+                l(inner,.18f,edge,.5f); l(edge,.5f,inner,.82f)
+            }
+            "info" -> {
+                drawCircle(color, w*.40f, Offset(w*.5f,h*.5f),style=Stroke(line))
+                drawCircle(color, line*.65f, Offset(w*.5f,h*.29f))
+                l(.5f,.43f,.5f,.72f)
+            }
+            "update" -> {
+                drawArc(color, -55f, 305f, false, topLeft=Offset(w*.14f,h*.14f), size=androidx.compose.ui.geometry.Size(w*.72f,h*.72f),style=Stroke(line,cap=StrokeCap.Round))
+                l(.76f,.14f,.89f,.37f); l(.89f,.37f,.63f,.38f)
+            }
             "plus" -> { l(.2f,.5f,.8f,.5f); l(.5f,.2f,.5f,.8f) }
             "check" -> { l(.18f,.47f,.42f,.72f); l(.42f,.72f,.84f,.28f) }
             "convert" -> { l(.15f,.32f,.85f,.32f); l(.70f,.17f,.85f,.32f); l(.85f,.32f,.70f,.47f); l(.85f,.68f,.15f,.68f); l(.30f,.53f,.15f,.68f); l(.15f,.68f,.30f,.83f) }

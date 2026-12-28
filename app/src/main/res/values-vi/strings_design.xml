@@ -8,4 +8,5 @@
     <string name="theme_light">Sáng</string>
     <string name="theme_dark">Tối</string>
     <string name="settings_title">Cài đặt</string>
+    <string name="about_title">Giới thiệu</string>
 </resources>

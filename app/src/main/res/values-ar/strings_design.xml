@@ -8,4 +8,5 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="settings_title">الإعدادات</string>
+    <string name="about_title">حول التطبيق</string>
 </resources>

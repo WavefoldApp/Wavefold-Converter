@@ -8,4 +8,5 @@
     <string name="theme_light">Açık</string>
     <string name="theme_dark">Koyu</string>
     <string name="settings_title">Ayarlar</string>
+    <string name="about_title">Hakkında</string>
 </resources>

@@ -8,4 +8,5 @@
     <string name="theme_light">Ljust</string>
     <string name="theme_dark">Mörkt</string>
     <string name="settings_title">Inställningar</string>
+    <string name="about_title">Om appen</string>
 </resources>
