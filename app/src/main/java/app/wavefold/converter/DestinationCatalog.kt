@@ -25,6 +25,7 @@ internal class DestinationCatalog(
     data class Directory(val id: String, val path: String)
     private val db: SQLiteDatabase
     val generation: Long
+    private var hintsSincePrune=0
 
     init {
         val folder=File(context.cacheDir,"destination-index")
@@ -58,8 +59,11 @@ internal class DestinationCatalog(
                     opened.execSQL("DELETE FROM folders")
                     opened.execSQL("INSERT INTO folders(doc_id,path,rank) VALUES(?,?,0)",arrayOf(DocumentsContract.getTreeDocumentId(tree),""))
                 }
-                opened.execSQL("DELETE FROM compared")
+                opened.execSQL("DROP TABLE IF EXISTS compared")
                 opened.execSQL("DELETE FROM batch_outputs")
+                // Bounded, local positive hints only. A hint is not a previous verdict;
+                // the current recording is independently verified before cleanup.
+                opened.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)")
                 opened.setTransactionSuccessful()
             } finally { opened.endTransaction() }
             db=opened
@@ -119,11 +123,19 @@ internal class DestinationCatalog(
     fun completeDirectory(id: String) { db.execSQL("UPDATE folders SET done=1 WHERE doc_id=?",arrayOf(id)) }
     fun completeScan() { db.execSQL("DELETE FROM files WHERE generation<>?",arrayOf(generation)) }
 
+    fun hinted(source:Uri):Row? {
+        val id=db.rawQuery("SELECT dest_id FROM match_hints WHERE source_uri=?",arrayOf(source.toString())).use { c ->
+            if(c.moveToFirst())c.getString(0)else null
+        }?:return null
+        return direct(id)
+    }
+    fun remember(source:Uri,destination:Uri) {
+        db.execSQL("INSERT OR REPLACE INTO match_hints(source_uri,dest_id,touched) VALUES(?,?,?)",
+            arrayOf<Any>(source.toString(),DocumentsContract.getDocumentId(destination),System.currentTimeMillis()))
+        if(++hintsSincePrune>=256) { pruneHints();hintsSincePrune=0 }
+    }
     fun direct(id:String):Row? = query("SELECT $COLUMNS FROM files WHERE doc_id=? LIMIT 1",listOf(id)).firstOrNull()
 
-    fun startSearch() { db.execSQL("DELETE FROM compared") }
-    fun alreadyCompared(rid:Long):Boolean = db.rawQuery("SELECT 1 FROM compared WHERE rid=?",arrayOf(rid.toString())).use { it.moveToFirst() }
-    fun compared(rid:Long) { db.execSQL("INSERT OR IGNORE INTO compared(rid) VALUES(?)",arrayOf(rid)) }
 
     fun named(titles: List<String>, parent: String? = null, after: Long=0): List<Row> {
         if(titles.isEmpty()) return emptyList()
@@ -136,10 +148,10 @@ internal class DestinationCatalog(
     }
 
     /** Index range query + keyset cursor; no OFFSET or global sort of one million paths. */
-    fun nearby(duration: Long, afterDuration: Long=0, afterId: Long=0): List<Row> {
+    fun nearby(duration: Long, channels:Int, afterDuration: Long=0, afterId: Long=0): List<Row> {
         val lower=(duration-2_500_000L).coerceAtLeast(1)
         val upper=(duration+2_500_000L).coerceAtLeast(lower)
-        return query(NEARBY,listOf(generation.toString(),lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
+        return query(NEARBY,listOf(generation.toString(),channels.toString(),lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
     }
     fun newNearby(duration: Long, afterDuration: Long=0, afterId: Long=0): List<Row> {
         val lower=(duration-2_500_000L).coerceAtLeast(1)
@@ -177,7 +189,11 @@ internal class DestinationCatalog(
         val info=if(c.getInt(5)==1) LocalAudioFingerprint.Info(target,c.getInt(6),c.getLong(7)) else null
         return Row(c.getLong(0),document,info,c.getLong(8))
     }
-    override fun close() { db.close() }
+    private fun pruneHints() { db.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)") }
+    override fun close() {
+        try { pruneHints() }
+        finally {db.close()}
+    }
 
     companion object {
         const val PAGE=128
@@ -191,7 +207,7 @@ internal class DestinationCatalog(
             status=CASE WHEN size=?1 AND modified=?2 AND size>0 AND modified>0 AND status=1 THEN 1 ELSE 0 END,
             parent_id=?3,path=?4,title=?5,size=?6,modified=?7,generation=?8 WHERE doc_id=?9"""
         const val INSERT_DOCUMENT="INSERT INTO files(doc_id,parent_id,path,title,size,modified,generation) VALUES(?,?,?,?,?,?,?)"
-        const val NEARBY="SELECT $COLUMNS FROM files WHERE generation=? AND duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE"
+        const val NEARBY="SELECT $COLUMNS FROM files WHERE generation=? AND channels=? AND duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE"
         // The separate sparse index contains ONLY outputs from this invocation, not the
         // million-track destination. The subquery is paginated before joining.
         const val NEW_NEARBY="SELECT $COLUMNS FROM files WHERE rid IN (SELECT rid FROM batch_outputs WHERE duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE) ORDER BY duration,rid"

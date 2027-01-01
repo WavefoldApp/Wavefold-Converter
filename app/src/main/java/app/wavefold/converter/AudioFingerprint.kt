@@ -49,58 +49,114 @@ internal object AudioFingerprint {
      * lag must pass the first two complete verification blocks. A prefix that fails ALL lags
      * cannot match the full recording. Quiet/ambiguous prefixes continue to full decode.
      */
+    internal data class Prefix(val channels:Int,val samples:ShortArray) {
+        val bytes get()=samples.size*2
+    }
+
+    fun readPrefix(signature:Signature):Prefix? {
+        val channels=signature.channels
+        if(channels !in 1..2 || signature.frames<PREFIX_FRAMES ||
+            signature.file.length()<PREFIX_FRAMES*channels*2L)return null
+        return Prefix(channels,RandomAccessFile(signature.file,"r").use { read(it,0,PREFIX_FRAMES,channels) })
+    }
+
     fun prefixCompatible(a: Signature, b: Signature, checkCancelled: () -> Unit = {}): Boolean {
-        if (a.channels != b.channels || a.channels !in 1..2 ||
-            minOf(a.frames,b.frames) < PREFIX_FRAMES ||
-            minOf(a.file.length(), b.file.length()) < PREFIX_FRAMES * a.channels * 2L) return true
-        val channels=a.channels
-        val x=RandomAccessFile(a.file,"r").use { read(it,0,PREFIX_FRAMES,channels) }
-        val y=RandomAccessFile(b.file,"r").use { read(it,0,PREFIX_FRAMES,channels) }
-        // Prefix moments cheaply disqualify incompatible block energies before sample correlation.
-        class Moments(val data: ShortArray) {
-            private val sums=Array(channels){DoubleArray(PREFIX_FRAMES+1)}
-            private val squares=Array(channels){DoubleArray(PREFIX_FRAMES+1)}
-            init {
-                for(c in 0 until channels) for(i in 0 until PREFIX_FRAMES) {
-                    val v=data[i*channels+c].toDouble()
-                    sums[c][i+1]=sums[c][i]+v
-                    squares[c][i+1]=squares[c][i]+v*v
-                }
-            }
-            fun sum(c:Int,start:Int)=sums[c][start+BLOCK]-sums[c][start]
-            fun variance(c:Int,start:Int):Double {
-                val s=sum(c,start)
-                return (squares[c][start+BLOCK]-squares[c][start]-s*s/BLOCK).coerceAtLeast(0.0)
+        val x=readPrefix(a)?:return true
+        val y=readPrefix(b)?:return true
+        return prefixCompatible(x,y,checkCancelled)
+    }
+
+    /** The prepared prefix can be reused across all candidates of a source. */
+    internal class PreparedPrefix(prefix:Prefix) {
+        val channels=prefix.channels
+        var data=prefix.samples
+            private set
+        private val sums=Array(channels){DoubleArray(PREFIX_FRAMES+1)}
+        private val squares=Array(channels){DoubleArray(PREFIX_FRAMES+1)}
+        private var scratch:PreparedPrefix?=null
+        init { reset(prefix) }
+        private fun reset(prefix:Prefix) {
+            require(prefix.channels==channels && prefix.samples.size==PREFIX_FRAMES*channels)
+            data=prefix.samples
+            for(c in 0 until channels) for(i in 0 until PREFIX_FRAMES) {
+                val v=data[i*channels+c].toDouble()
+                sums[c][i+1]=sums[c][i]+v
+                squares[c][i+1]=squares[c][i]+v*v
             }
         }
-        val xm=Moments(x); val ym=Moments(y)
+        // Serial comparisons reuse the large moment arrays instead of creating
+        // hundreds of kilobytes of garbage for each candidate.
+        fun candidate(prefix:Prefix):PreparedPrefix =
+            scratch?.also{it.reset(prefix)} ?: PreparedPrefix(prefix).also{scratch=it}
+
+        fun sum(c:Int,start:Int,count:Int=BLOCK)=sums[c][start+count]-sums[c][start]
+        fun squared(c:Int,start:Int,count:Int=BLOCK)=squares[c][start+count]-squares[c][start]
+        fun variance(c:Int,start:Int):Double {
+            val s=sum(c,start)
+            return (squared(c,start)-s*s/BLOCK).coerceAtLeast(0.0)
+        }
+    }
+
+    fun prefixCompatible(x:Prefix,y:Prefix,checkCancelled:()->Unit={}):Boolean =
+        if(x.channels!=y.channels || x.channels !in 1..2 ||
+            x.samples.size!=PREFIX_FRAMES*x.channels || y.samples.size!=PREFIX_FRAMES*y.channels) true
+        else prefixCompatible(PreparedPrefix(x),y,checkCancelled)
+
+    fun prefixCompatible(xm:PreparedPrefix,y:Prefix,checkCancelled:()->Unit={}):Boolean {
+        val channels=xm.channels
+        if(channels!=y.channels || y.samples.size!=PREFIX_FRAMES*channels)return true
+        val ym=xm.candidate(y)
+        val x=xm.data
+        val dataY=ym.data
         fun canPass(lag:Int):Boolean {
             val from=maxOf(0,-lag)
-            for (block in 0..1) for(c in 0 until channels) {
+            for(block in 0..1) for(c in 0 until channels) {
                 val ax=from+block*BLOCK
                 val by=ax+lag
                 val xx=xm.variance(c,ax); val yy=ym.variance(c,by)
                 val energy=maxOf(xx,yy)/BLOCK
-                if(energy<=1000.01) continue
-                if(xx<=0 || yy<=0) return false
+                if(energy<=1000.01)continue
+                if(xx<=0 || yy<=0)return false
                 val gain=sqrt(yy/xx)
-                // A slightly conservative margin avoids rejecting due to prefix-sum roundoff.
-                if(energy>10000.01 && gain !in 0.89999..1.10001) return false
+                if(energy>10000.01 && gain !in 0.89999..1.10001)return false
+                val threshold=if(energy>10000.01)0.97999 else 0.89999
+                val meanX=xm.sum(c,ax)/BLOCK
+                val meanY=ym.sum(c,by)/BLOCK
+                val denominator=sqrt(xx*yy)
+                // Four disjoint slices across the block. The residual centered dot
+                // product is at most sqrt(residual energy X * residual energy Y)
+                // by Cauchy-Schwarz. Reject only when even this upper bound cannot
+                // reach the SAME full-correlation threshold. No sampled positive.
+                var partial=0.0
+                var energyX=0.0
+                var energyY=0.0
+                val slice=128
+                for(group in 0..3) {
+                    val start=group*(BLOCK/4)
+                    val sumX=xm.sum(c,ax+start,slice)
+                    val sumY=ym.sum(c,by+start,slice)
+                    energyX+=(xm.squared(c,ax+start,slice)-2*meanX*sumX+slice*meanX*meanX).coerceAtLeast(0.0)
+                    energyY+=(ym.squared(c,by+start,slice)-2*meanY*sumY+slice*meanY*meanY).coerceAtLeast(0.0)
+                    var dot=0.0
+                    for(i in start until start+slice)
+                        dot+=x[(ax+i)*channels+c].toDouble()*dataY[(by+i)*channels+c].toDouble()
+                    partial+=dot-meanX*sumY-meanY*sumX+slice*meanX*meanY
+                }
+                val upper=(partial+sqrt((xx-energyX).coerceAtLeast(0.0)*(yy-energyY).coerceAtLeast(0.0)))/denominator
+                // Ample numerical margin; uncertain cases take the original dense path.
+                if(upper+0.00001<threshold)return false
                 var xy=0.0
-                for(i in 0 until BLOCK) xy+=x[(ax+i)*channels+c].toDouble()*y[(by+i)*channels+c].toDouble()
+                for(i in 0 until BLOCK)xy+=x[(ax+i)*channels+c].toDouble()*dataY[(by+i)*channels+c].toDouble()
                 xy-=xm.sum(c,ax)*ym.sum(c,by)/BLOCK
-                val correlation=xy/sqrt(xx*yy)
-                if(energy>10000.01 && correlation<0.97999) return false
-                if(energy>1000.01 && correlation<0.89999) return false
+                if(xy/denominator<threshold)return false
             }
             return true
         }
-        // Typical aligned copies pass in constant work.
-        val fast=listOf(0,100,-100,92,-92)
-        if(fast.any(::canPass)) return true
-        for(lag in -MAX_LAG..MAX_LAG) {
-            if(lag%64==0) checkCancelled()
-            if(lag !in fast && canPass(lag)) return true
+        val fast=intArrayOf(0,100,-100,92,-92)
+        if(fast.any(::canPass))return true
+        for(lag in -MAX_LAG..MAX_LAG){
+            if(lag%64==0)checkCancelled()
+            if(lag !in fast && canPass(lag))return true
         }
         return false
     }

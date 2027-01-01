@@ -18,6 +18,7 @@ internal class DestinationDuplicates(
     private val target: AudioConversionPolicy.Format,
     private val dir: File,
     resumeGeneration: Long? = null,
+    private val preferOrganized:Boolean=false,
 ) {
     data class Match(val path: String, val sameDocument: Boolean, val uri: Uri, val stamp: LocalDocuments.Stamp? = null)
     private val catalog=DestinationCatalog(context,destination.tree,target,resumeGeneration)
@@ -28,21 +29,27 @@ internal class DestinationDuplicates(
     private val legacy by lazy { if(legacyFile.isFile) DestinationInfoCache(legacyFile) else null }
     private var inventoryComplete=false
     private var closed=false
+    private data class CachedPrefix(val stamp:LocalDocuments.Stamp,val prefix:AudioFingerprint.Prefix)
+    private val prefixes=ValidationCache<String,CachedPrefix>(8*1024*1024){it.prefix.bytes+128}
+
 
     /** Only three independent header reads at once; all SQL work is confined to the caller.
      * One transaction per page, not a disk sync for each track. */
     private suspend fun probePage(rows:List<DestinationCatalog.Row>):List<Pair<DestinationCatalog.Row,LocalAudioFingerprint.Info?>> = coroutineScope {
-        val result=ArrayList<Pair<DestinationCatalog.Row,LocalAudioFingerprint.Info?>>(rows.size)
-        for(group in rows.chunked(3)) {
-            coroutineContext.ensureActive()
-            val reads=group.map { row ->
-                val stamp=row.document.stamp?.let{DestinationInfoCache.Key(it.size,it.modified)}
-                val saved=legacy?.get(row.document.uri.toString(),stamp)
-                    ?.let{LocalAudioFingerprint.Info(it.format,it.channels,it.duration)}
-                async(Dispatchers.IO) { row to (saved ?: LocalAudioFingerprint.quickInfo(context,row.document.uri)) }
-            }.awaitAll()
-            result.addAll(reads)
-        }
+        // Three long-lived workers per page, not 43 sequential awaitAll barriers.
+        // A slow SAF metadata read no longer stalls unrelated reads in other workers.
+        val result=rows.withIndex().groupBy { it.index%3 }.values.map { group ->
+            async(Dispatchers.IO) {
+                group.map { (_,row) ->
+                    coroutineContext.ensureActive()
+                    val stamp=row.document.stamp?.let{DestinationInfoCache.Key(it.size,it.modified)}
+                    val saved=legacy?.let { cache -> synchronized(cache) { cache.get(row.document.uri.toString(),stamp) } }
+                        ?.let{LocalAudioFingerprint.Info(it.format,it.channels,it.duration)}
+                    row to (saved ?: LocalAudioFingerprint.quickInfo(context,row.document.uri))
+                }
+            }
+        }.awaitAll().flatten()
+
         catalog.rowInfo(result)
         result
     }
@@ -69,10 +76,34 @@ internal class DestinationDuplicates(
     suspend fun find(source:Uri,info:LocalAudioFingerprint.Info,hints:DestinationSearchHints,
                      onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false):Match? {
         val ctx=coroutineContext
-        if(!newOnly)catalog.startSearch()
+        // At most 8192 exact IDs in RAM; evicted rows may be rechecked, never silently skipped.
+        val compared=ValidationCache<Long,Unit>(8192){1}
         val sourcePcm=File(dir,"source.fingerprint")
         val destPcm=File(dir,"destination.fingerprint")
         var decoded:AudioFingerprint.Signature?=null
+        var sourcePrefix:AudioFingerprint.PreparedPrefix?=null
+        var prefixAttempted=false
+        suspend fun getSourcePrefix():AudioFingerprint.PreparedPrefix? {
+            if(!prefixAttempted) {
+                prefixAttempted=true
+                val input=decoded?.let(AudioFingerprint::readPrefix) ?: LocalAudioFingerprint.prefix(context,source)
+                sourcePrefix=input?.let { AudioFingerprint.PreparedPrefix(it) }
+            }
+            return sourcePrefix
+        }
+        suspend fun candidatePrefix(candidate:LibraryOutput.Existing):AudioFingerprint.Prefix? {
+            val key=candidate.uri.toString()
+            val cached=prefixes[key]
+            // Only cached negatives for a reliable current stamp. Positive candidates
+            // always reopen and decode full audio regardless of this cache.
+            if(cached!=null && LocalDocuments.stamp(context,candidate.uri)==cached.stamp)return cached.prefix
+            prefixes.remove(key)
+            val before=candidate.stamp
+            val prefix=LocalAudioFingerprint.prefix(context,candidate.uri)
+            if(prefix!=null && before!=null && LocalDocuments.stamp(context,candidate.uri)==before)
+                prefixes.put(key,CachedPrefix(before,prefix))
+            return prefix
+        }
         var decodeAttempted=false
         var hashed=false
         var inputHash:ByteArray?=null
@@ -84,6 +115,12 @@ internal class DestinationDuplicates(
             if(now-lastReport>=250_000_000L){lastReport=now;onChecked(checked)}
         }
 
+        fun remember(match:Match):Match {
+            // Optional prioritization only. A failed hint write cannot change a verified match.
+            if(!match.sameDocument)runCatching {catalog.remember(source,match.uri)}
+            return match
+        }
+
         suspend fun verify(row:DestinationCatalog.Row,header:LocalAudioFingerprint.Info?=row.info,preferName:Boolean=false):Match? {
             ctx.ensureActive()
             val current=row.generation==catalog.generation
@@ -92,12 +129,29 @@ internal class DestinationDuplicates(
             // exclude changed media; current inventory and fallback still run on a miss.
             if(!preferName && (header==null || header.channels!=info.channels ||
                     !AudioFingerprint.durationCandidate(info.durationUs,header.durationUs,2_500_000L)))return null
-            if(current && !newOnly && catalog.alreadyCompared(row.rid))return null
+            if(current && compared[row.rid]!=null)return null
             if(info.format==target && sameDocument(source,candidate.uri))return Match(candidate.path,true,candidate.uri)
             report(1)
+            // A broad duration candidate is usually unrelated. Decode only the first
+            // 2.25s (reused across queue checks) and defer the long source decode.
+            // Named paths keep their single-decoder fast route.
+            if(!preferName && info.format!=target) {
+                val inputPrefix=getSourcePrefix()
+                if(inputPrefix!=null) {
+                    val otherPrefix=candidatePrefix(candidate)
+                    if(otherPrefix!=null && !AudioFingerprint.prefixCompatible(inputPrefix,otherPrefix){ctx.ensureActive()}) {
+                        if(current)compared.put(row.rid,Unit)
+                        return null
+                    }
+                }
+            }
             val actual=LocalAudioFingerprint.info(context,candidate.uri)?:return null
-            if(current && !newOnly)catalog.compared(row.rid)
-            if(current && !newOnly && row.info!=actual)catalog.rowInfo(listOf(row to actual))
+            if(current)compared.put(row.rid,Unit)
+            // Keep conservative header estimates within the widened prefilter. Tiny
+            // MP3 padding differences do not merit a per-candidate SQLite write.
+            if(current && !newOnly && (row.info==null || row.info.format!=actual.format ||
+                    row.info.channels!=actual.channels || !AudioFingerprint.durationCandidate(row.info.durationUs,actual.durationUs,500_000L)))
+                catalog.rowInfo(listOf(row to actual))
             if(actual.format!=target || actual.channels!=info.channels ||
                 !AudioFingerprint.durationCandidate(info.durationUs,actual.durationUs))return null
             if(info.format==target){
@@ -105,7 +159,7 @@ internal class DestinationDuplicates(
                 val hash=inputHash
                 val otherHash=hash?.let{LocalAudioFingerprint.packetHash(context,candidate.uri)}
                 if(hash!=null && otherHash!=null && hash.contentEquals(otherHash))
-                    return Match(candidate.path,false,candidate.uri)
+                    return remember(Match(candidate.path,false,candidate.uri))
             }
             if(!decodeAttempted){decoded=LocalAudioFingerprint.decode(context,source,sourcePcm);decodeAttempted=true}
             val input=decoded?:return null
@@ -113,7 +167,7 @@ internal class DestinationDuplicates(
             val other=LocalAudioFingerprint.decode(context,candidate.uri,destPcm,comparePrefix=input)?:return null
             try {
                 if(AudioFingerprint.matches(input,other){ctx.ensureActive()})
-                    return Match(candidate.path,false,candidate.uri,before?.takeIf{LocalDocuments.stamp(context,candidate.uri)==it})
+                    return remember(Match(candidate.path,false,candidate.uri,before?.takeIf{LocalDocuments.stamp(context,candidate.uri)==it}))
             } finally {destPcm.delete()}
             return null
         }
@@ -159,9 +213,12 @@ internal class DestinationDuplicates(
                     for(row in page)verify(row)?.let{return it}
                 }
             }
+            // Previously verified source-to-destination route, useful for re-runs with
+            // changed filenames/tags. This performs a fresh full verification, not trust.
+            catalog.hinted(source)?.let { row -> verify(row,preferName=true)?.let{return it} }
             // Warm exact title lookup before touching the directory tree.
             named()?.let{return it}
-            if(!inventoryComplete)directFiles(destination.root)?.let{return it}
+            if(!inventoryComplete && !preferOrganized)directFiles(destination.root)?.let{return it}
             // Resolve the expected artist/album directly on path-backed SAF before walking
             // the entire root. Direct misses never suppress the renamed-file fallback.
             if(!inventoryComplete)for(direct in destination.directFolders(hints)){
@@ -172,6 +229,7 @@ internal class DestinationDuplicates(
                     if(scanned?.titleMatch==true)named(direct.id)?.let{return it}
                 }
             }
+            if(!inventoryComplete && preferOrganized)directFiles(destination.root)?.let{return it}
             // Inventory refresh is lazy, scoped, and paginated; do not rewalk after a full scan.
             while(!inventoryComplete){
                 val folder=scanOne(hints,onFound=::report)
@@ -183,7 +241,7 @@ internal class DestinationDuplicates(
             var afterId=0L
             while(true) {
                 ctx.ensureActive()
-                val page=catalog.nearby(info.durationUs,afterDuration,afterId)
+                val page=catalog.nearby(info.durationUs,info.channels,afterDuration,afterId)
                 if(page.isEmpty())break
                 // Capture cursor before verify can refresh the row's header.
                 afterDuration=page.last().info!!.durationUs;afterId=page.last().rid
@@ -207,18 +265,20 @@ internal class DestinationDuplicates(
     suspend fun prime(){
         try {
             val hints=DestinationSearchHints()
+            // Index names first: many queue entries are exact artist/title hits. A
+            // bounded 15-second warm-up must not spend its entire budget opening
+            // every song header in the first few folders.
             while(true){
                 coroutineContext.ensureActive()
-                val folder=scanOne(hints)?:break
-                // Warm headers already observed; no decode or file writes.
-                while(true){
-                    coroutineContext.ensureActive()
-                    val page=catalog.pending()
-                    if(page.isEmpty())break
-                    probePage(page)
-                }
+                scanOne(hints)?:break
             }
             finishInventory()
+            while(true){
+                coroutineContext.ensureActive()
+                val page=catalog.pending()
+                if(page.isEmpty())break
+                probePage(page)
+            }
             if(legacyFile.isFile)legacyFile.delete()
         } finally {saveCache()}
     }

@@ -22,13 +22,17 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
     private val directories=object: LinkedHashMap<Pair<Uri,String>,Folder>(64,0.75f,true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Uri,String>,Folder>?)=size>256
     }
-    private fun query(parent:Uri): Cursor {
+    private val resolvedAlbums=ValidationCache<String,DestinationCatalog.Directory>(512){1}
+    private val inventoryColumns=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED)
+    // Listings used only for names/IDs should not force a provider stat for every child.
+    private val directoryColumns=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE)
+    private val collisionColumns=arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME)
+    private fun query(parent:Uri,columns:Array<String> = inventoryColumns): Cursor {
         val uri=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(parent))
-        return cr.query(uri,arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED),
-            null,null,null) ?: error("Cannot read destination folder")
+        return cr.query(uri,columns,null,null,null) ?: error("Cannot read destination folder")
     }
     private fun child(cursor:Cursor):Child {
-        val stamp=if(!cursor.isNull(3) && !cursor.isNull(4))
+        val stamp=if(cursor.columnCount>=5 && !cursor.isNull(3) && !cursor.isNull(4))
             LocalDocuments.Stamp(cursor.getLong(3),cursor.getLong(4)).takeIf{it.size>0 && it.modified>0} else null
         val mime=cursor.getString(2)
         return Child(cursor.getString(0),cursor.getString(1),mime==Document.MIME_TYPE_DIR,mime,stamp)
@@ -62,6 +66,7 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
         if(!rootId.contains(':'))return emptyList()
         val prefix=if(rootId.endsWith(":") || rootId.endsWith("/")) rootId else "$rootId/"
         return hints.directAlbumFolders.mapNotNull { path->
+            resolvedAlbums[path]?.let{return@mapNotNull it}
             val id=prefix+path
             val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
             val exists=runCatching{
@@ -69,7 +74,7 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
                     it.moveToFirst() && it.getString(0)==id && it.getString(1)==Document.MIME_TYPE_DIR
                 }==true
             }.getOrDefault(false)
-            if(exists)DestinationCatalog.Directory(id,path+"/") else null
+            if(exists)DestinationCatalog.Directory(id,path+"/").also{resolvedAlbums.put(path,it)} else null
         }
     }
 
@@ -97,14 +102,30 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
         return directory(directory(root,artistName),albumName)
     }
 
+    private fun exactDirectory(parent:Folder,name:String):Folder? {
+        if(tree.authority!="com.android.externalstorage.documents")return null
+        val parentId=DocumentsContract.getDocumentId(parent.uri)
+        val prefix=if(parentId.endsWith(":")||parentId.endsWith("/"))parentId else "$parentId/"
+        val id=prefix+name
+        val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+        return runCatching {
+            cr.query(uri,directoryColumns,null,null,null)?.use {
+                if(!it.moveToFirst())return@use null
+                val c=child(it)
+                if(c.directory && c.id==id && c.name==name)Folder(uri,parent.path+c.name+"/")else null
+            }
+        }.getOrNull()
+    }
+
     private fun directory(parent:Folder,name:String):Folder=directories.getOrPut(parent.uri to LibraryPathPolicy.key(name)) {
+        exactDirectory(parent,name)?.let{return@getOrPut it}
         var candidate=name
         var suffix=2
         while(true) {
             val expected=LibraryPathPolicy.key(candidate)
             val guard=DocumentIdGuard()
             var found:Child?=null
-            query(parent.uri).use { cursor->
+            query(parent.uri,directoryColumns).use { cursor->
                 while(cursor.moveToNext()){
                     val c=child(cursor);guard.add(c.id)
                     if(LibraryPathPolicy.key(c.name)==expected) { found=c;break }
@@ -131,7 +152,7 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
     data class Plan(val folder:Folder,val name:String)
     private fun checkCollision(folder:Folder,name:String,guard:DocumentIdGuard?=null) {
         val matcher=LibraryPathPolicy.CollisionMatcher(name)
-        query(folder.uri).use { cursor ->
+        query(folder.uri,collisionColumns).use { cursor ->
             while(cursor.moveToNext()) {
                 matcher.accept(cursor.getString(1));guard?.add(cursor.getString(0))
                 if(matcher.exact!=null) break

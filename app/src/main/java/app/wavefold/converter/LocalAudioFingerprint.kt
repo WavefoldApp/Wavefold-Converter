@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.nio.ByteOrder
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -82,8 +83,27 @@ internal object LocalAudioFingerprint {
         finally { ex.release() }
     }
 
-    suspend fun decode(context: Context, uri: Uri, output: File,
-                       comparePrefix: AudioFingerprint.Signature? = null): AudioFingerprint.Signature? {
+    private data class Decoded(val channels:Int,val frames:Long)
+
+    suspend fun decode(context:Context,uri:Uri,output:File,
+                       comparePrefix:AudioFingerprint.Signature?=null):AudioFingerprint.Signature? =
+        decodePcm(context,uri,output,comparePrefix,null)?.let { AudioFingerprint.Signature(output,it.channels,it.frames) }
+
+    /** Short rejection evidence lives in memory only; no flash write or temp-file reread.
+     * Full positive verification still decodes the entire recording into bounded scratch PCM. */
+    suspend fun prefix(context:Context,uri:Uri):AudioFingerprint.Prefix? {
+        val memory=ByteArrayOutputStream(AudioFingerprint.PREFIX_FRAMES*4)
+        val decoded=decodePcm(context,uri,null,null,memory)?:return null
+        val count=AudioFingerprint.PREFIX_FRAMES*decoded.channels
+        if(decoded.frames<AudioFingerprint.PREFIX_FRAMES || memory.size()<count*2)return null
+        val samples=ShortArray(count)
+        ByteBuffer.wrap(memory.toByteArray()).asShortBuffer().get(samples)
+        return AudioFingerprint.Prefix(decoded.channels,samples)
+    }
+
+    private suspend fun decodePcm(context: Context, uri: Uri, output: File?,
+                                comparePrefix: AudioFingerprint.Signature?, memory:ByteArrayOutputStream?): Decoded? {
+        val prefixOnly=memory!=null
         val ctx = coroutineContext
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
@@ -110,7 +130,7 @@ internal object LocalAudioFingerprint {
             val sums = DoubleArray(channels)
             val bufInfo = MediaCodec.BufferInfo()
             var lastActivity = System.nanoTime()
-            output.outputStream().buffered(64*1024).use { out ->
+            (memory ?: requireNotNull(output).outputStream().buffered(64*1024)).use { out ->
                 val pcm = ByteArray(64 * 1024)
                 var written = 0
                 var prefixChecked = comparePrefix == null
@@ -188,12 +208,18 @@ internal object LocalAudioFingerprint {
                         } finally { decoder.releaseOutputBuffer(index,false) }
                         lastActivity = System.nanoTime()
                     }
+                    if (prefixOnly && frames >= AudioFingerprint.PREFIX_FRAMES) {
+                        if (written>0) out.write(pcm,0,written)
+                        out.flush()
+                        success=true
+                        return Decoded(channels,frames)
+                    }
                     if (!prefixChecked && frames >= AudioFingerprint.PREFIX_FRAMES) {
                         // Compare exactly the PCM that the full verifier would use. Continue
                         // the same decoder if plausible, otherwise stop after ~2.25 seconds.
                         if (written > 0) { out.write(pcm,0,written); written = 0 }
                         out.flush()
-                        val partial=AudioFingerprint.Signature(output,channels,frames)
+                        val partial=AudioFingerprint.Signature(requireNotNull(output),channels,frames)
                         if (!AudioFingerprint.prefixCompatible(requireNotNull(comparePrefix),partial) { ctx.ensureActive() })
                             return null
                         prefixChecked = true
@@ -204,14 +230,14 @@ internal object LocalAudioFingerprint {
             check(frames >= AudioFingerprint.RATE*5L)
             check(AudioFingerprint.durationCandidate(duration, frames*1_000_000L/AudioFingerprint.RATE))
             success = true
-            return AudioFingerprint.Signature(output,channels,frames)
+            return Decoded(channels,frames)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { return null }
         finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             ex.release()
-            if (!success) output.delete()
+            if (!success) output?.delete()
         }
     }
 }

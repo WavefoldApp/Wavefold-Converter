@@ -77,7 +77,7 @@ internal object LocalAudioConverter {
             val tracks = songs.distinctBy { it.localUri }
             // One reusable buffer for the serial batch, avoiding per-track large allocations.
             val copyBuffer = ByteArray(512 * 1024)
-            val duplicates = DestinationDuplicates(context, destination, target, batchDir, warmGeneration).also { batchIndex = it }
+            val duplicates = DestinationDuplicates(context, destination, target, batchDir, warmGeneration, organizeLibrary).also { batchIndex = it }
             // Validate every selected track against a shared destination generation. No
             // encoder starts before the validation pass finishes; only unresolved items
             // enter the second pass. Pauses/removals work at both kinds of file boundary.

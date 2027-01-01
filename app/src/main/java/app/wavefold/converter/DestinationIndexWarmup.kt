@@ -62,6 +62,8 @@ internal object DestinationIndexWarmup {
         return synchronized(lock) {
             val saved=prepared
             prepared=null
+            requested=null
+            job=null
             saved?.takeIf { it.key==(tree to format) &&
                 android.os.SystemClock.elapsedRealtime()-it.start in 0L..60_000L }?.generation
         }

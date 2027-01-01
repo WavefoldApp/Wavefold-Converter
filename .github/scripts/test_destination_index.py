@@ -59,6 +59,17 @@ class DestinationIndexTest(unittest.TestCase):
             self.assertTrue(any("folders_pending" in str(r) for r in db.execute("EXPLAIN QUERY PLAN "+query("NEXT_DIRECTORY"))))
             db.close()
 
+    def test_positive_match_hints_are_bounded_and_scoped_to_catalog(self):
+        conn=sqlite3.connect(":memory:")
+        conn.executescript(SCHEMA)
+        conn.executemany("INSERT INTO match_hints(source_uri,dest_id,touched) VALUES(?,?,?)",
+            ((f"source:{i}",f"dest:{i}",i) for i in range(26000)))
+        conn.execute("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)")
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM match_hints").fetchone()[0],25000)
+        self.assertIsNone(conn.execute("SELECT dest_id FROM match_hints WHERE source_uri='source:0'").fetchone())
+        self.assertEqual(conn.execute("SELECT dest_id FROM match_hints WHERE source_uri='source:25999'").fetchone(),("dest:25999",))
+        conn.close()
+
     def test_one_million_tracks_bounded_pages_and_indexed_duration(self):
         with tempfile.TemporaryDirectory() as folder:
             path=pathlib.Path(folder)/"catalog.db"
@@ -75,7 +86,7 @@ class DestinationIndexTest(unittest.TestCase):
             seeded=time.perf_counter()-start
             self.assertEqual(db.execute("SELECT COUNT(*) FROM files").fetchone()[0],n)
             near=query("NEARBY")
-            params=(2,557500000,562500000,0,0)
+            params=(2,2,557500000,562500000,0,0)
             plan=db.execute("EXPLAIN QUERY PLAN "+near,params).fetchall()
             self.assertTrue(any("files_duration" in str(r) for r in plan),plan)
             self.assertFalse(any("TEMP B-TREE" in str(r) for r in plan),plan)
@@ -83,7 +94,7 @@ class DestinationIndexTest(unittest.TestCase):
             last_duration,last_id=0,0
             count=0
             while True:
-                page=db.execute(near,(2,557500000,562500000,last_duration,last_id)).fetchall()
+                page=db.execute(near,(2,2,557500000,562500000,last_duration,last_id)).fetchall()
                 self.assertLessEqual(len(page),128)
                 if not page:break
                 count+=len(page)
