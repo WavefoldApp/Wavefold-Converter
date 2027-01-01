@@ -52,6 +52,7 @@ internal object LocalAudioConverter {
         if (!serial.tryLock()) throw IllegalStateException("A conversion is already running")
         val folder = File(context.cacheDir, "audio-conversion")
         var temp: File? = null
+        var batchIndex: DestinationDuplicates? = null
         try {
             require(available(context)) { "Audio converter unavailable on this device" }
             require(LibraryOutput.allowedTree(tree)) { "Choose an on-device folder" }
@@ -65,7 +66,7 @@ internal object LocalAudioConverter {
             val tracks = songs.distinctBy { it.localUri }
             // One reusable buffer for the serial batch, avoiding per-track large allocations.
             val copyBuffer = ByteArray(512 * 1024)
-            val duplicates = DestinationDuplicates(context, destination, target, batchDir)
+            val duplicates = DestinationDuplicates(context, destination, target, batchDir).also { batchIndex = it }
             for ((index, song) in tracks.withIndex()) {
                 coroutineContext.ensureActive()
                 if (!shouldProcess(song)) continue
@@ -95,6 +96,7 @@ internal object LocalAudioConverter {
                 } else onResult(result)
             }
         } finally {
+            batchIndex?.saveCache()
             temp?.deleteRecursively()
             serial.unlock()
         }
@@ -121,6 +123,9 @@ internal object LocalAudioConverter {
             val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
             // Query actual format; a matching format is only exported unchanged in library mode.
             val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
+            if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
+            if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
+                return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
             fun plan(tags: Metadata): LibraryOutput.Plan = destination.plan(
                 destination.folder(organizeLibrary, tags.albumArtist, tags.artist, tags.album),
                 LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target)
@@ -137,10 +142,6 @@ internal object LocalAudioConverter {
                     reviewOriginal = !duplicate.sameDocument && !clean && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3),
                     cleanupRequested = clean, originalRemoved = removed)
             }
-            if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
-            if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
-                return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
-
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
             coroutineContext.ensureActive()
             progress(0f)
@@ -217,7 +218,7 @@ internal object LocalAudioConverter {
                 }
             } ?: error("Cannot write destination file")
             committed = true
-            duplicates.added(newUri, relativeName)
+            duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(converted.format, converted.channels, converted.durationUs))
             return Result(song, State.SAVED, relativeName)
         } finally {
             if (!committed) created?.takeUnless { destination.sameDocument(uri,it) }?.let {

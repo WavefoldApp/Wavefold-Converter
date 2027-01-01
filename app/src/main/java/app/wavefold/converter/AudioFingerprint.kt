@@ -54,57 +54,77 @@ internal object AudioFingerprint {
                 // Find an audible anchor well inside the track. Search in both directions for
                 // encoder delay/padding, with a deliberately small, fixed bound.
                 val overlap = minOf(a.frames,b.frames)
-                val anchorScores = DoubleArray(MAX_LAG*2+1)
-                val anchorHits = IntArray(anchorScores.size)
-                for (fraction in listOf(0.2,0.5,0.8)) {
+                val anchors = listOf(0.2,0.5,0.8).map { fraction ->
                     checkCancelled()
                     val start = (overlap*fraction).toLong().coerceIn(MAX_LAG.toLong(), overlap-MAX_LAG-BLOCK)
-                    val x = read(ar,start,BLOCK,channels)
-                    val y = read(br,start-MAX_LAG,BLOCK+2*MAX_LAG,channels)
+                    read(ar,start,BLOCK,channels) to read(br,start-MAX_LAG,BLOCK+2*MAX_LAG,channels)
+                }
+                fun anchorScore(x: ShortArray, y: ShortArray, lag: Int): Double {
+                    var best = 0.0
+                    for (channel in 0 until channels) {
+                        val value = score(x,y,(lag+MAX_LAG)*channels,x.size,channels*4,channel)
+                        if (value.energy > 10000 && value.gain in 0.85..1.15)
+                            best = maxOf(best,value.correlation)
+                    }
+                    return best
+                }
+                fun verifyLag(lag: Int): Boolean {
+                    val from = maxOf(0L,-lag.toLong())
+                    val end = minOf(a.frames,b.frames-lag)
+                    // Unmatched audio may only be tiny codec edge padding.
+                    if (a.frames-(end-from) > MAX_LAG || b.frames-(end-from) > MAX_LAG) return false
+                    var position = from
+                    var audible = 0
+                    var total = 0
+                    var correlation = 0.0
+                    while (position < end) {
+                        checkCancelled()
+                        val count = minOf(BLOCK.toLong(),end-position).toInt()
+                        val x = read(ar,position,count,channels)
+                        val y = read(br,position+lag,count,channels)
+                        for (channel in 0 until channels) {
+                            val s = score(x,y,0,x.size,channels,channel)
+                            if (s.energy > 10000) {
+                                if (s.correlation < 0.98 || s.gain !in 0.90..1.10) return false
+                                audible++; correlation += s.correlation
+                            } else if (s.energy > 1000 && s.correlation < 0.90) return false
+                            total++
+                        }
+                        position += count
+                    }
+                    return audible >= 4 && audible * 2 >= total && correlation / audible >= 0.995
+                }
+
+                // Most gapless MP3/FLAC copies are aligned already. Common codec delays and
+                // measured edge padding are only fast guesses: ALL original thresholds still
+                // apply, and the complete lag search remains available if a guess fails.
+                val edge = (b.frames-a.frames).toInt()
+                val fastLags = listOf(0, edge, -edge, 100, -100, 92, -92).distinct().filter { it in -MAX_LAG..MAX_LAG }
+                for (lag in fastLags) {
+                    checkCancelled()
+                    if (anchors.count { (x,y) -> anchorScore(x,y,lag) > 0.975 } >= 2 && verifyLag(lag))
+                        return true
+                }
+
+                val anchorScores = DoubleArray(MAX_LAG*2+1)
+                val anchorHits = IntArray(anchorScores.size)
+                for ((i,anchor) in anchors.withIndex()) {
+                    val (x,y) = anchor
                     for (candidate in -MAX_LAG..MAX_LAG) {
                         if (candidate % 64 == 0) checkCancelled()
-                        // Agreement in several separated windows avoids a false peak in a
-                        // rhythmic or periodic intro. Prefer at least one audible channel.
-                        var best = 0.0
-                        for (channel in 0 until channels) {
-                            val value = score(x,y,(candidate+MAX_LAG)*channels,x.size,channels*4,channel)
-                            if (value.energy > 10000 && value.gain in 0.85..1.15)
-                                best = maxOf(best,value.correlation)
-                        }
+                        val best = anchorScore(x,y,candidate)
                         if (best > 0.975) {
                             val idx = candidate+MAX_LAG
                             anchorScores[idx] += best
                             anchorHits[idx]++
                         }
                     }
+                    // With just one anchor left, no lag can earn two hits if none has hit yet.
+                    if (i == 1 && anchorHits.none { it > 0 }) return false
                 }
                 val best = anchorScores.indices.maxByOrNull { anchorScores[it] } ?: return false
                 if (anchorHits[best] < 2) return false
-                val lag = best-MAX_LAG
-                val from = maxOf(0L,-lag.toLong())
-                val end = minOf(a.frames,b.frames-lag)
-                // Unmatched audio may only be tiny codec edge padding.
-                if (a.frames-(end-from) > MAX_LAG || b.frames-(end-from) > MAX_LAG) return false
-                var position = from
-                var audible = 0
-                var total = 0
-                var correlation = 0.0
-                while (position < end) {
-                    checkCancelled()
-                    val count = minOf(BLOCK.toLong(),end-position).toInt()
-                    val x = read(ar,position,count,channels)
-                    val y = read(br,position+lag,count,channels)
-                    for (channel in 0 until channels) {
-                        val s = score(x,y,0,x.size,channels,channel)
-                        if (s.energy > 10000) {
-                            if (s.correlation < 0.98 || s.gain !in 0.90..1.10) return false
-                            audible++; correlation += s.correlation
-                        } else if (s.energy > 1000 && s.correlation < 0.90) return false
-                        total++
-                    }
-                    position += count
-                }
-                return audible >= 4 && audible * 2 >= total && correlation / audible >= 0.995
+                return verifyLag(best-MAX_LAG)
             }
         }
     }

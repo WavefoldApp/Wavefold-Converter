@@ -13,7 +13,7 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
             uri.authority in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents") &&
             DocumentsContract.isTreeUri(uri)
     }
-    private data class Child(val id: String, val name: String, val directory: Boolean, val mime: String? = null)
+    private data class Child(val id: String, val name: String, val directory: Boolean, val mime: String? = null, val stamp: LocalDocuments.Stamp? = null)
     data class Folder(val uri: Uri, val path: String = "")
     private val root = Folder(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
     private val cr get() = context.contentResolver
@@ -21,15 +21,20 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
     private val directories = HashMap<Pair<Uri, String>, Folder>()
     private fun children(parent: Uri): MutableList<Child> = lists.getOrPut(parent) {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
-        cr.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE),
+        cr.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED),
             null, null, null)?.use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(Child(cursor.getString(0), cursor.getString(1), cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getString(2)))
+                while (cursor.moveToNext()) {
+                    val stamp = if (!cursor.isNull(3) && !cursor.isNull(4))
+                        LocalDocuments.Stamp(cursor.getLong(3), cursor.getLong(4))
+                            .takeIf { it.size > 0 && it.modified > 0 } else null
+                    add(Child(cursor.getString(0), cursor.getString(1), cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getString(2), stamp))
+                }
             }.toMutableList()
         } ?: error("Cannot read destination folder")
     }
 
-    data class Existing(val uri: Uri, val path: String)
+    data class Existing(val uri: Uri, val path: String, val stamp: LocalDocuments.Stamp? = null)
     private val frontier = DestinationFrontier(root, { DocumentsContract.getDocumentId(it.uri) }, { it.path })
     fun existingAudio(target: AudioConversionPolicy.Format, hints: DestinationSearchHints,
                       checkCancelled: () -> Unit): Sequence<List<Existing>> =
@@ -42,9 +47,9 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
                 if (child.directory) folders.add(Folder(uri, parent.path + child.name + "/"))
                 else if (AudioConversionPolicy.fromMime(child.mime) == target ||
                     child.name.endsWith("." + target.extension, ignoreCase = true))
-                    found.add(Existing(uri, parent.path + child.name))
+                    found.add(Existing(uri, parent.path + child.name, child.stamp))
             }
-            folders to found.sortedByDescending { hints.fileScore(it.path) }
+            folders to found
         }
 
     fun folder(organize: Boolean, albumArtist: String?, artist: String?, album: String?): Folder {

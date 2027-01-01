@@ -6,7 +6,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteOrder
 import java.nio.ByteBuffer
@@ -86,7 +85,9 @@ internal object LocalAudioFingerprint {
             val sums = DoubleArray(channels)
             val bufInfo = MediaCodec.BufferInfo()
             var lastActivity = System.nanoTime()
-            DataOutputStream(output.outputStream().buffered(64*1024)).use { out ->
+            output.outputStream().buffered(64*1024).use { out ->
+                val pcm = ByteArray(64 * 1024)
+                var written = 0
                 while (!done) {
                     ctx.ensureActive()
                     check(System.nanoTime()-lastActivity < 30_000_000_000L)
@@ -146,7 +147,10 @@ internal object LocalAudioFingerprint {
                                     if (phase >= rate) {
                                         phase -= rate
                                         for (c in 0 until channels) {
-                                            out.writeShort((sums[c]/count).toInt().coerceIn(-32768,32767))
+                                            val sample = (sums[c]/count).toInt().coerceIn(-32768,32767)
+                                            pcm[written++] = (sample shr 8).toByte()
+                                            pcm[written++] = sample.toByte()
+                                            if (written == pcm.size) { out.write(pcm); written = 0 }
                                             sums[c] = 0.0
                                         }
                                         count = 0; frames++
@@ -159,6 +163,7 @@ internal object LocalAudioFingerprint {
                         lastActivity = System.nanoTime()
                     }
                 }
+                if (written > 0) out.write(pcm, 0, written)
             }
             check(frames >= AudioFingerprint.RATE*5L)
             check(AudioFingerprint.durationCandidate(duration, frames*1_000_000L/AudioFingerprint.RATE))

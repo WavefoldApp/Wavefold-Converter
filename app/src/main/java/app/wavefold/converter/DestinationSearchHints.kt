@@ -10,14 +10,19 @@ internal class DestinationSearchHints(
     album: String? = null,
     titles: List<String?> = emptyList(),
 ) {
+    private val extension = Regex("""(?i)\.(mp3|flac)$""")
+    private val trackPrefix = Regex("""^\d{1,6}[.\-]\s*""")
+    private val numberedCopy = Regex("""\s*\(\d+\)$""")
+    private val marks = Regex("""\p{M}+""")
+    private val separators = Regex("""[^\p{L}\p{N}]+""")
+    private fun titleKey(value: String) = normalized(value.replace(extension, "").replace(trackPrefix, "").replace(numberedCopy, ""))
+    private val folderScores = HashMap<String, Int>()
     private val artistKeys = artists.filterNotNull().flatMap {
         listOf(it) + it.split(Regex("""(?i)\s+(?:feat\.?|featuring|ft\.?|with|and|x|vs\.?)\s+|[;,/&、，；\u0000]"""))
     }.map(::normalized).filter(String::isNotBlank).distinct()
     private val albumKey = normalized(album.orEmpty())
     private val titleKeys = titles.filterNotNull().map {
-        normalized(it.replace(Regex("""(?i)\.(mp3|flac)$"""), "")
-            .replace(Regex("""^\d{1,6}[.\-]\s*"""), "")
-            .replace(Regex("""\s*\(\d+\)$"""), ""))
+        titleKey(it)
     }.filter(String::isNotBlank).distinct()
 
     private fun weight(value: String, keys: List<String>): Int =
@@ -29,25 +34,24 @@ internal class DestinationSearchHints(
             }
         } ?: 0
 
-    fun folderScore(path: String): Int {
+    fun folderScore(path: String): Int = folderScores.getOrPut(path.trimEnd('/')) {
         val parts = path.split('/').map(::normalized)
         val artists = parts.maxOfOrNull { weight(it, artistKeys) } ?: 0
         val album = if (albumKey.isEmpty()) 0 else parts.maxOfOrNull { weight(it, listOf(albumKey)) } ?: 0
-        return artists * 16 + album * 4
+        artists * 16 + album * 4
     }
 
+    fun titleScore(path: String): Int = weight(titleKey(path.substringAfterLast('/')), titleKeys)
+
     fun fileScore(path: String): Int {
-        val name = path.substringAfterLast('/').replace(Regex("""(?i)\.(mp3|flac)$"""), "")
-            .replace(Regex("""^\d{1,6}[.\-]\s*"""), "")
-            .replace(Regex("""\s*\(\d+\)$"""), "")
-        val title = normalized(name)
+        val title = titleKey(path.substringAfterLast('/'))
         return folderScore(path.substringBeforeLast('/', "")) + weight(title, titleKeys) * 32 +
             weight(title, artistKeys) * 4
     }
 
     private fun normalized(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKD)
-        .lowercase(Locale.ROOT).replace(Regex("""\p{M}+"""), "")
-        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        .lowercase(Locale.ROOT).replace(marks, "")
+        .replace(separators, " ").trim()
 }
 
 /** One lazy walk per batch. Unvisited folders remain available on the next track; no
@@ -84,4 +88,24 @@ internal class DestinationFrontier<T>(
             yield(files)
         }
     }
+}
+
+/** Name discovery and expensive media probing are separate. Claim a file only when processing
+ * it; unclaimed siblings survive early returns and can be considered for the next song. */
+internal class DestinationProbeQueue<K, T>(private val identity: (T) -> K) {
+    private val pending = LinkedHashMap<K, T>()
+    private val claimed = HashSet<K>()
+
+    fun register(files: Iterable<T>) {
+        for (file in files) if (identity(file) !in claimed) pending.putIfAbsent(identity(file), file)
+    }
+    fun claim(file: T): Boolean {
+        val id = identity(file)
+        pending.remove(id)
+        return claimed.add(id)
+    }
+    fun prioritized(score: (T) -> Int): List<T> = pending.values.map { score(it) to it }
+        .filter { it.first > 0 }.sortedByDescending { it.first }.map { it.second }
+    fun remaining(score: (T) -> Int): List<T> = pending.values.map { score(it) to it }
+        .sortedByDescending { it.first }.map { it.second }
 }

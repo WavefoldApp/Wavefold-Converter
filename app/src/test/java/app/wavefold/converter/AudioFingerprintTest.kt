@@ -30,6 +30,23 @@ class AudioFingerprintTest {
         try { assertTrue(AudioFingerprint.matches(a,b)) } finally { a.file.delete(); b.file.delete() }
     }
 
+    @Test fun alignedCopySkipsExhaustiveAnchorSearchButStillChecksEveryBlock() {
+        val a = fixture(signal)
+        val b = fixture(signal)
+        var checkpoints = 0
+        try {
+            assertTrue(AudioFingerprint.matches(a, b) { checkpoints++ })
+            assertTrue("Aligned copy should avoid exhaustive lag scan: $checkpoints", checkpoints in 12..30)
+        } finally { a.file.delete(); b.file.delete() }
+    }
+
+    @Test fun unusualDelayStillUsesFullSearch() {
+        val shifted = ShortArray(signal.size + 514) { i -> if (i < 307 || i >= signal.size + 307) 0 else signal[i-307] }
+        val a = fixture(signal)
+        val b = fixture(shifted)
+        try { assertTrue(AudioFingerprint.matches(a,b)) } finally { a.file.delete(); b.file.delete() }
+    }
+
     @Test fun rejectsDifferentRecordingEvenWithSameDurationAndIntro() {
         val altered = signal.copyOf()
         for(i in 7*4000 until altered.size) altered[i] = (5000*sin(i*0.5)).toInt().toShort()
