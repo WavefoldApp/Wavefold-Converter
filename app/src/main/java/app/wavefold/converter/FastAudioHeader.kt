@@ -23,6 +23,38 @@ internal object FastAudioHeader {
         return mp3(header, size-offset) { pos,n -> readAt(offset+pos,n) }
     }
 
+    /** Stable lookup hint only: FLAC's decoded PCM MD5 or a hash of the first
+     * compressed MP3 audio bytes independent of ID3 tags. It never proves a
+     * match and may safely collide (subsequent full verification is mandatory). */
+    fun identity(size:Long,readAt:(Long,Int)->ByteArray?):String? {
+        if(size<42)return null
+        val prefix=readAt(0,10)?:return null
+        var offset=0L
+        if(prefix.ascii(0,"ID3")){
+            if(prefix.size!=10 || prefix.u(3) !in 2..4 || (6..9).any{prefix.u(it)>127})return null
+            val tagSize=(6..9).fold(0L){acc,pos->(acc shl 7) or prefix.u(pos).toLong()}
+            offset=10L+tagSize+if(prefix.u(3)==4 && prefix.u(5) and 0x10!=0)10 else 0
+        }
+        if(offset>size-42)return null
+        val headerBytes=if(offset==0L && prefix.ascii(0,"fLaC"))42L else 4096L
+        val header=readAt(offset,minOf(headerBytes,size-offset).toInt())?:return null
+        if(header.ascii(0,"fLaC") && flac(header)!=null) {
+            val md5=header.copyOfRange(26,42)
+            if(md5.any{it!=0.toByte()})return "flac:"+hex(md5)
+        }
+        val a=frame(header,0)?:return null
+        val b=frame(header,a.size)?:return null
+        if(a.rate!=b.rate || a.channels!=b.channels || a.samples!=b.samples)return null
+        // Ignore trailing tags by hashing only a bounded prefix of real MPEG frames.
+        // Unknown/very short streams provide no receipt hint.
+        if(header.size<4096)return null
+        return "mp3:"+hex(java.security.MessageDigest.getInstance("SHA-256").digest(header))
+    }
+    private fun hex(bytes:ByteArray):String=buildString(bytes.size*2){
+        val digits="0123456789abcdef"
+        for(byte in bytes){val n=byte.toInt() and 255;append(digits[n ushr 4]);append(digits[n and 15])}
+    }
+
     private fun flac(bytes: ByteArray): Info? {
         // STREAMINFO must be the first block and exactly 34 bytes (FLAC spec).
         if (bytes.size < 42 || bytes.u(4) and 0x7f != 0 || bytes.u(5) != 0 ||

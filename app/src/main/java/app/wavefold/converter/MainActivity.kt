@@ -407,7 +407,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         if (page.showsPrimaryAction(s.running)) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize) {
-                s.hasWorkFor(selected?.uri, organize)
+                s.hasWorkFor(selected?.uri, organize, cleanupOptIn && s.target==AudioConversionPolicy.Format.MP3)
             }
             if (s.running) {
                 Action(stringResource(if (s.pauseRequested) R.string.queue_resume else R.string.queue_pause), onClick = vm::togglePause)
@@ -754,7 +754,8 @@ private object Artwork {
             val image = BitmapFactory.decodeByteArray(data, 0, data.size,
                 BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 })
             image?.also { cache.put(uri, it) }
-        } catch (_: Exception) { null }
+        } catch (_: OutOfMemoryError) { cache.evictAll(); null }
+        catch (_: Exception) { null }
         finally { runCatching { reader.release() } }
     }
 }

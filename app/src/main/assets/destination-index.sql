@@ -25,3 +25,11 @@ CREATE INDEX IF NOT EXISTS batch_outputs_duration ON batch_outputs(duration,rid)
 
 CREATE TABLE IF NOT EXISTS match_hints (source_uri TEXT PRIMARY KEY, dest_id TEXT NOT NULL, touched INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS match_hints_touched ON match_hints(touched DESC,source_uri);
+
+CREATE INDEX IF NOT EXISTS files_stamp ON files(generation,size,modified,rid);
+CREATE TABLE IF NOT EXISTS source_receipts (
+    source_key TEXT NOT NULL, dest_id TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, touched INTEGER NOT NULL,
+    PRIMARY KEY(source_key,dest_id)
+);
+CREATE INDEX IF NOT EXISTS source_receipts_key ON source_receipts(source_key,touched DESC,dest_id);
+CREATE INDEX IF NOT EXISTS source_receipts_touched ON source_receipts(touched DESC,source_key,dest_id);

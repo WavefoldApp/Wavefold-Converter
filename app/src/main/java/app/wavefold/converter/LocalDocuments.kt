@@ -36,6 +36,18 @@ internal object LocalDocuments {
             ?: runCatching { query(false) }.getOrNull()
     }
 
+    /** Confirm the size of a newly exported local document after closing its writer. */
+    fun documentSize(context:Context,uri:Uri):Long? {
+        val stat=runCatching {
+            context.contentResolver.openFileDescriptor(uri,"r")?.use { it.statSize.takeIf{n->n>=0L} }
+        }.getOrNull()
+        return stat ?: runCatching {
+            context.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use {
+                if(it.moveToFirst() && !it.isNull(0))it.getLong(0).takeIf{n->n>=0L} else null
+            }
+        }.getOrNull()
+    }
+
     // Missing or unreliable provider identity means no destructive cleanup.
     fun stamp(context: Context,uri: Uri): Stamp? = runCatching {
         context.contentResolver.query(uri,arrayOf(Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED),null,null,null)?.use {

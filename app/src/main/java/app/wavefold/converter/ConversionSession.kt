@@ -29,11 +29,16 @@ internal data class QueueSnapshot(
 
     fun hasPendingTracks(): Boolean = tracks.any { it.localUri !in results }
 
-    fun hasWorkFor(selectedUri: String?, organize: Boolean): Boolean {
+    fun hasWorkFor(selectedUri: String?, organize: Boolean,cleanup:Boolean=false): Boolean {
         if (selectedUri == null || tracks.isEmpty()) return false
-        if (destinationKey != "$organize:$selectedUri") return true
-        return tracks.any { results[it.localUri]?.state !in completedStates }
+        val prior=resultsFor(selectedUri,organize)
+        return tracks.any { !completeFor(prior[it.localUri],cleanup) }
     }
+
+    /** A file already removed after an explicitly verified cleanup cannot be read
+     * again even if the user changes export destinations. Preserve that outcome. */
+    fun resultsFor(selectedUri:String,organize:Boolean):Map<String,LocalAudioConverter.Result> =
+        if(destinationKey=="$organize:$selectedUri")results else results.filterValues{it.originalRemoved}
 
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
@@ -62,7 +67,12 @@ internal data class QueueSnapshot(
     }
 }
 
-internal val completedStates = setOf(LocalAudioConverter.State.SAVED, LocalAudioConverter.State.ALREADY_CONVERTED, LocalAudioConverter.State.DESTINATION_CONFLICT)
+internal fun completeFor(result:LocalAudioConverter.Result?,cleanup:Boolean):Boolean = when(result?.state) {
+    LocalAudioConverter.State.SAVED -> true
+    LocalAudioConverter.State.ALREADY_CONVERTED -> result.originalRemoved || !cleanup || !result.cleanupEligible
+    // The destination may have been renamed/moved since a conflict, so allow retry.
+    else -> false
+}
 
 internal enum class QueuePhase { READY, WAITING, CHECKING, CONVERTING, SAVED, DUPLICATE, CONFLICT, SKIPPED, UNSUPPORTED, FAILED, STOPPED }
 internal data class BatchRequest(

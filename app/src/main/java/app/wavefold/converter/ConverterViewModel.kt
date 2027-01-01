@@ -9,6 +9,14 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -95,7 +103,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
 
     val available get() = LocalAudioConverter.available(app)
     fun choose(format: AudioConversionPolicy.Format) {
-        ConversionSession.update { if (!it.running && it.target != format) it.copy(target = format, results = emptyMap(), cancelled = false, error = null) else it }
+        ConversionSession.update { if (!it.running && it.target != format) it.copy(target = format, results = it.results.filterValues { r -> r.originalRemoved }, cancelled = false, error = null) else it }
     }
 
     private fun release(uri: String) {
@@ -114,8 +122,12 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
 
     fun clear() {
         if (state.value.running || state.value.loading) return
-        state.value.tracks.forEach { release(it.localUri) }
-        ConversionSession.update { QueueSnapshot(target = it.target) }
+        val tracks=state.value.tracks
+        ConversionSession.update { QueueSnapshot(target=it.target,loading=tracks.isNotEmpty()) }
+        if(tracks.isNotEmpty())viewModelScope.launch(start=CoroutineStart.UNDISPATCHED) {
+            try {withContext(Dispatchers.IO+NonCancellable){tracks.forEach{release(it.localUri)}}}
+            finally {ConversionSession.update{it.copy(loading=false)}}
+        }
     }
 
     fun select(uris: List<Uri>) {
@@ -123,40 +135,69 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         val selectedBefore = state.value.tracks.map { it.localUri }.toSet()
         ConversionSession.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
+            val acquired=ConcurrentHashMap<Uri,Int>()
+            var committed=false
             try {
                 val (selected, rejected) = withContext(Dispatchers.IO) {
                     val candidates = uris.distinct().filterNot { it.toString() in selectedBefore }
-                    val accepted = candidates.mapNotNull { uri ->
-                        if (!LocalDocuments.allowed(uri)) return@mapNotNull null
-                        val persisted = runCatching {
-                            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }.isSuccess
-                        if (!persisted) return@mapNotNull null
-                        // Only this individually selected document; providers may deny write access.
-                        runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                        val fileName = runCatching {
-                            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                        }.getOrNull()?.substringBeforeLast('.') ?: app.getString(R.string.untitled)
-                        val metadata = MediaMetadataRetriever()
-                        try {
-                            metadata.setDataSource(app, uri)
-                            val title = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                                ?.trim()?.takeIf(String::isNotEmpty) ?: fileName
-                            val artist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                                ?.trim()?.takeIf(String::isNotEmpty)
-                                ?: metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf(String::isNotEmpty)
-                            Track(title, uri.toString(), artist)
-                        } catch (_: Exception) { Track(fileName, uri.toString()) }
-                        finally { runCatching { metadata.release() } }
+                    val existingGrants=app.contentResolver.persistedUriPermissions.associate {
+                        it.uri to ((if(it.isReadPermission)Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if(it.isWritePermission)Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0))
                     }
-                    accepted to (candidates.size - accepted.size)
+                    suspend fun importOne(uri:Uri):Track? {
+                        coroutineContext.ensureActive()
+                        if (!LocalDocuments.allowed(uri)) return null
+                        val old=existingGrants[uri]?:0
+                        fun ensureGrant(flag:Int):Boolean {
+                            if(old and flag != 0)return true
+                            return runCatching {
+                                app.contentResolver.takePersistableUriPermission(uri,flag)
+                                acquired.merge(uri,flag){x,y->x or y}
+                            }.isSuccess
+                        }
+                        if(!ensureGrant(Intent.FLAG_GRANT_READ_URI_PERMISSION))return null
+                        ensureGrant(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        val fileName=LocalDocuments.sourceInfo(app,uri)?.name?.substringBeforeLast('.')
+                            ?.takeIf{it.isNotBlank()}?:app.getString(R.string.untitled)
+                        val metadata=MediaMetadataRetriever()
+                        return try {
+                            metadata.setDataSource(app,uri)
+                            val title=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                ?.trim()?.takeIf(String::isNotEmpty)?:fileName
+                            val artist=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                ?.trim()?.takeIf(String::isNotEmpty)
+                                ?:metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf(String::isNotEmpty)
+                            Track(title,uri.toString(),artist)
+                        } catch(_:OutOfMemoryError){Track(fileName,uri.toString())}
+                        catch(_:Exception){Track(fileName,uri.toString())}
+                        finally {runCatching{metadata.release()}}
+                    }
+                    // Two limited workers keep SAF/metadata requests moving while
+                    // preserving picker order and avoiding a swarm of decoder instances.
+                    val accepted=coroutineScope {
+                        candidates.withIndex().groupBy{it.index%2}.values.map{group->
+                            async(Dispatchers.IO) {
+                                group.mapNotNull{(index,uri)->importOne(uri)?.let{index to it}}
+                            }
+                        }.awaitAll().flatten().sortedBy{it.first}.map{it.second}
+                    }
+                    accepted to (candidates.size-accepted.size)
                 }
                 ConversionSession.update { s ->
                     s.copy(tracks = (s.tracks + selected).distinctBy { it.localUri },
                         error = if (rejected > 0) app.getString(R.string.local_only_rejected, rejected) else null)
                 }
-            } finally { ConversionSession.update { it.copy(loading = false) } }
+                committed=true
+            } catch(e:kotlinx.coroutines.CancellationException) {throw e}
+            catch(_:Exception){ConversionSession.update{it.copy(error=app.getString(R.string.failed))}}
+            finally {
+                // An interrupted import must not leak grants or revoke pre-existing
+                // grants belonging to other queue entries/folder selections.
+                if(!committed)withContext(Dispatchers.IO+NonCancellable) {
+                    acquired.forEach{(uri,flags)->runCatching{app.contentResolver.releasePersistableUriPermission(uri,flags)}}
+                }
+                ConversionSession.update { it.copy(loading = false) }
+            }
         }
     }
 
@@ -172,8 +213,8 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             return
         }
         val destinationKey = "$organizeLibrary:$tree"
-        val previous = snapshot.results.takeIf { snapshot.destinationKey == destinationKey }.orEmpty()
-        val active = snapshot.tracks.filter { previous[it.localUri]?.state !in completedStates }
+        val previous = snapshot.resultsFor(tree.toString(),organizeLibrary)
+        val active = snapshot.tracks.filter { !completeFor(previous[it.localUri],cleanupVerifiedFlac) }
         if (active.isEmpty()) {
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
             return
@@ -181,7 +222,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         ConversionSession.cancelPending = false
         ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
         ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null,
-            destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { it.state in completedStates }) }
+            destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { completeFor(it,cleanupVerifiedFlac) }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null

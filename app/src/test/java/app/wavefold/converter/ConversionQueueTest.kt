@@ -75,6 +75,20 @@ class ConversionQueueTest {
         assertEquals(0,BatchProgress.from(state).saved)
     }
 
+    @Test fun conflictCanBeRetriedAndCleanupCanBeEnabledAfterDetection() {
+        val folder="content://local/tree/folder"
+        val conflict=LocalAudioConverter.Result(first,LocalAudioConverter.State.DESTINATION_CONFLICT)
+        val base=QueueSnapshot(tracks=listOf(first),destinationKey="true:$folder")
+        assertTrue(base.copy(results=mapOf(first.localUri to conflict)).hasWorkFor(folder,true))
+        val duplicate=LocalAudioConverter.Result(first,LocalAudioConverter.State.ALREADY_CONVERTED,cleanupEligible=true)
+        val detected=base.copy(results=mapOf(first.localUri to duplicate))
+        assertFalse(detected.hasWorkFor(folder,true))
+        assertTrue(detected.hasWorkFor(folder,true,cleanup=true))
+        val removed=detected.copy(results=mapOf(first.localUri to duplicate.copy(originalRemoved=true,cleanupRequested=true)))
+        assertFalse(removed.hasWorkFor(folder,true,cleanup=true))
+        assertFalse(removed.hasWorkFor("other",false))
+    }
+
     @Test fun rejectedOrFailedAreNeverMarkedSaved() {
         mapOf(LocalAudioConverter.State.SAME_FORMAT to QueuePhase.SKIPPED,
               LocalAudioConverter.State.UNSUPPORTED to QueuePhase.UNSUPPORTED,

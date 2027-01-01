@@ -70,6 +70,21 @@ class DestinationIndexTest(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT dest_id FROM match_hints WHERE source_uri='source:25999'").fetchone(),("dest:25999",))
         conn.close()
 
+    def test_conversion_receipt_points_to_current_moved_file_by_stamp(self):
+        conn=sqlite3.connect(":memory:")
+        conn.executescript(SCHEMA)
+        conn.execute("INSERT INTO source_receipts(source_key,dest_id,size,modified,touched) VALUES('flac:key','old-location',123,456,1)")
+        conn.execute("INSERT INTO files(doc_id,parent_id,path,title,size,modified,generation,status,channels,duration) VALUES('new-location','b','Moved/title.mp3','title',123,456,2,1,2,10000000)")
+        receipt=conn.execute(query("RECEIPTS"),("flac:key",)).fetchall()
+        self.assertEqual(receipt,[("old-location",123,456)])
+        self.assertEqual([r[1] for r in conn.execute(query("BY_STAMP"),(2,123,456))],["new-location"])
+        self.assertTrue(any("files_stamp" in str(r) for r in conn.execute("EXPLAIN QUERY PLAN "+query("BY_STAMP"),(2,123,456))))
+        conn.executemany("INSERT INTO source_receipts(source_key,dest_id,size,modified,touched) VALUES(?,?,?,?,?)",
+            ((f"key:{i}",f"dest:{i}",123,456,i+2) for i in range(26000)))
+        conn.execute(query("PRUNE_RECEIPTS"))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM source_receipts").fetchone()[0],25000)
+        conn.close()
+
     def test_one_million_tracks_bounded_pages_and_indexed_duration(self):
         with tempfile.TemporaryDirectory() as folder:
             path=pathlib.Path(folder)/"catalog.db"
@@ -104,6 +119,16 @@ class DestinationIndexTest(unittest.TestCase):
             title=db.execute("SELECT rid,doc_id FROM files WHERE title=? AND rid>? ORDER BY rid LIMIT 128",("song 999999",0)).fetchall()
             self.assertEqual(len(title),1)
             self.assertIn("999999.mp3",title[0][1])
+            # A receipt can find a moved destination by its reliable size/time
+            # as a positive-only hint, without reading the million-track catalog.
+            db.execute("UPDATE files SET size=111111,modified=999999 WHERE rid=500001")
+            db.execute("INSERT INTO source_receipts(source_key,dest_id,size,modified,touched) VALUES('flac:source','moved-away',111111,999999,1)")
+            start_lookup=time.perf_counter()
+            receipt=db.execute(query("RECEIPTS"),("flac:source",)).fetchone()
+            moved=db.execute(query("BY_STAMP"),(2,receipt[1],receipt[2])).fetchall()
+            lookup_ms=(time.perf_counter()-start_lookup)*1000
+            self.assertEqual([r[0] for r in moved],[500001])
+            print(f"1M receipt + moved file lookup: {lookup_ms:.3f} ms",flush=True)
             # After preflight, encoding only compares files exported by THIS batch.
             # Even with a million old candidates, the sparse index returns only new IDs.
             db.executemany("INSERT INTO batch_outputs(rid,duration) SELECT rid,duration FROM files WHERE rid=?",[(497501,),(497502,),(500001,)])

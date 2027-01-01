@@ -20,6 +20,33 @@ class FastAudioHeaderTest {
         bytes.u32(48,durationBytes.toLong())
         return bytes
     }
+    private fun identity(data:ByteArray)=FastAudioHeader.identity(data.size.toLong()){at,n->
+        if(at<0 || at+n>data.size)null else data.copyOfRange(at.toInt(),at.toInt()+n)
+    }
+    @Test fun mp3ReceiptHintIgnoresId3AndChangesWithAudioPrefix() {
+        val data=mp3().apply{this[3000]=17}
+        val tag=ByteArray(20).apply{text(0,"ID3");this[3]=4;this[9]=10}
+        val key=identity(data)
+        assertNotNull(key)
+        assertEquals(key,identity(tag+data))
+        assertNotEquals(key,identity(data.copyOf().apply{this[3000]=18}))
+        assertNull(identity(data.copyOf(1000)))
+    }
+    @Test fun flacReceiptUsesDecodedStreamInfoMd5NotMetadata() {
+        val data=ByteArray(100).apply {
+            text(0,"fLaC");this[7]=34
+            val rate=48000;val samples=48000L*10
+            this[18]=(rate ushr 12).toByte();this[19]=(rate ushr 4).toByte()
+            this[20]=(((rate and 15) shl 4) or 2 or 1).toByte()
+            this[21]=((samples ushr 32) and 15).toByte();u32(22,samples)
+            for(i in 26..41)this[i]=i.toByte()
+        }
+        val key=identity(data)
+        assertNotNull(key)
+        assertEquals(key,identity(data.copyOf().apply{this[53]=99}))
+        assertNotEquals(key,identity(data.copyOf().apply{this[26]=99}))
+        assertNull(identity(data.copyOf().apply{fill(0,26,42)}))
+    }
     @Test fun indexedMp3HeaderProvidesDurationWithoutDecoding() {
         val info=parse(mp3())!!
         assertEquals(AudioConversionPolicy.Format.MP3,info.format)

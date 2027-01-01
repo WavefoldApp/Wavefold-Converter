@@ -17,29 +17,32 @@ import kotlinx.coroutines.ensureActive
 /** Decode locally through Android, with bounded temporary storage and no write access to the source. */
 internal object LocalAudioFingerprint {
     data class Info(val format: AudioConversionPolicy.Format, val channels: Int, val durationUs: Long)
-    /** Use a short positional header read where sufficient, falling back on ambiguous files. */
-    fun quickInfo(context: Context, uri: Uri): Info? {
-        val fast = runCatching {
-            // AutoCloseInputStream owns the descriptor; do not close it twice.
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching null
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
-                val size = descriptor.statSize
-                if (size <= 0L) return@use null
-                val channel = stream.channel
-                FastAudioHeader.read(size) { offset, count ->
-                    val buffer = ByteBuffer.allocate(count)
-                    var position = offset
-                    while (buffer.hasRemaining()) {
-                        val n = channel.read(buffer, position)
-                        if (n <= 0) break
-                        position += n
+    /** Read only bounded header ranges through a seekable local descriptor. */
+    private fun <T> header(context:Context,uri:Uri,block:(Long,(Long,Int)->ByteArray?)->T?):T? = runCatching {
+        val descriptor=context.contentResolver.openFileDescriptor(uri,"r")?:return@runCatching null
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+            val size=descriptor.statSize
+            if(size<=0L)return@use null
+            val channel=stream.channel
+            block(size){offset,count->
+                if(offset<0 || count<0 || offset>size-count)null else {
+                    val buffer=ByteBuffer.allocate(count)
+                    var position=offset
+                    while(buffer.hasRemaining()){
+                        val n=channel.read(buffer,position)
+                        if(n<=0)break
+                        position+=n
                     }
-                    if (buffer.hasRemaining()) null else buffer.array()
+                    if(buffer.hasRemaining())null else buffer.array()
                 }
             }
-        }.getOrNull()
-        return fast?.let { Info(it.format,it.channels,it.durationUs) } ?: info(context,uri)
-    }
+        }
+    }.getOrNull()
+
+    /** Use a short positional header read where sufficient, falling back on ambiguous files. */
+    fun quickInfo(context:Context,uri:Uri):Info? =
+        header(context,uri,FastAudioHeader::read)?.let{Info(it.format,it.channels,it.durationUs)}?:info(context,uri)
+    fun identity(context:Context,uri:Uri):String?=header(context,uri,FastAudioHeader::identity)
 
     fun info(context: Context, uri: Uri): Info? {
         val ex = MediaExtractor()

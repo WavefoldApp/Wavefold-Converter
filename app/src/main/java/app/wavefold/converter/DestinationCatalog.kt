@@ -26,6 +26,7 @@ internal class DestinationCatalog(
     private val db: SQLiteDatabase
     val generation: Long
     private var hintsSincePrune=0
+    private var receiptsSincePrune=0
 
     init {
         val folder=File(context.cacheDir,"destination-index")
@@ -64,6 +65,7 @@ internal class DestinationCatalog(
                 // Bounded, local positive hints only. A hint is not a previous verdict;
                 // the current recording is independently verified before cleanup.
                 opened.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)")
+                opened.execSQL(PRUNE_RECEIPTS)
                 opened.setTransactionSuccessful()
             } finally { opened.endTransaction() }
             db=opened
@@ -134,6 +136,20 @@ internal class DestinationCatalog(
             arrayOf<Any>(source.toString(),DocumentsContract.getDocumentId(destination),System.currentTimeMillis()))
         if(++hintsSincePrune>=256) { pruneHints();hintsSincePrune=0 }
     }
+    data class Receipt(val destId:String,val stamp:LocalDocuments.Stamp?)
+    fun receipts(key:String):List<Receipt> = db.rawQuery(RECEIPTS,arrayOf(key)).use { c ->
+        buildList { while(c.moveToNext()) {
+            val stamp=LocalDocuments.Stamp(c.getLong(1),c.getLong(2)).takeIf{it.size>0 && it.modified>0}
+            add(Receipt(c.getString(0),stamp))
+        } }
+    }
+    fun byStamp(stamp:LocalDocuments.Stamp):List<Row> =
+        query(BY_STAMP,listOf(generation.toString(),stamp.size.toString(),stamp.modified.toString()))
+    fun rememberReceipt(key:String,dest:Uri,stamp:LocalDocuments.Stamp?) {
+        db.execSQL("INSERT OR REPLACE INTO source_receipts(source_key,dest_id,size,modified,touched) VALUES(?,?,?,?,?)",
+            arrayOf<Any>(key,DocumentsContract.getDocumentId(dest),stamp?.size?:0L,stamp?.modified?:0L,System.currentTimeMillis()))
+        if(++receiptsSincePrune>=256){db.execSQL(PRUNE_RECEIPTS);receiptsSincePrune=0}
+    }
     fun direct(id:String):Row? = query("SELECT $COLUMNS FROM files WHERE doc_id=? LIMIT 1",listOf(id)).firstOrNull()
 
 
@@ -153,6 +169,7 @@ internal class DestinationCatalog(
         val upper=(duration+2_500_000L).coerceAtLeast(lower)
         return query(NEARBY,listOf(generation.toString(),channels.toString(),lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
     }
+    fun isBatchOutput(rid:Long):Boolean = db.rawQuery("SELECT 1 FROM batch_outputs WHERE rid=?",arrayOf(rid.toString())).use{it.moveToFirst()}
     fun newNearby(duration: Long, afterDuration: Long=0, afterId: Long=0): List<Row> {
         val lower=(duration-2_500_000L).coerceAtLeast(1)
         val upper=(duration+2_500_000L).coerceAtLeast(lower)
@@ -191,7 +208,7 @@ internal class DestinationCatalog(
     }
     private fun pruneHints() { db.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)") }
     override fun close() {
-        try { pruneHints() }
+        try { pruneHints();db.execSQL(PRUNE_RECEIPTS) }
         finally {db.close()}
     }
 
@@ -211,6 +228,9 @@ internal class DestinationCatalog(
         // The separate sparse index contains ONLY outputs from this invocation, not the
         // million-track destination. The subquery is paginated before joining.
         const val NEW_NEARBY="SELECT $COLUMNS FROM files WHERE rid IN (SELECT rid FROM batch_outputs WHERE duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE) ORDER BY duration,rid"
+        const val RECEIPTS="SELECT dest_id,size,modified FROM source_receipts WHERE source_key=? ORDER BY touched DESC,dest_id LIMIT 8"
+        const val BY_STAMP="SELECT $COLUMNS FROM files WHERE generation=? AND size=? AND modified=? ORDER BY rid LIMIT $PAGE"
+        const val PRUNE_RECEIPTS="DELETE FROM source_receipts WHERE (source_key,dest_id) IN (SELECT source_key,dest_id FROM source_receipts ORDER BY touched DESC,source_key,dest_id LIMIT -1 OFFSET 25000)"
         const val PENDING="SELECT $COLUMNS FROM files WHERE generation=? AND status=0 ORDER BY rid LIMIT $PAGE"
     }
 }

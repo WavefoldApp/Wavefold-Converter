@@ -74,7 +74,7 @@ internal class DestinationDuplicates(
     }
 
     suspend fun find(source:Uri,info:LocalAudioFingerprint.Info,hints:DestinationSearchHints,
-                     onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false):Match? {
+                     onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false, sourceKey:String?=null):Match? {
         val ctx=coroutineContext
         // At most 8192 exact IDs in RAM; evicted rows may be rechecked, never silently skipped.
         val compared=ValidationCache<Long,Unit>(8192){1}
@@ -117,7 +117,10 @@ internal class DestinationDuplicates(
 
         fun remember(match:Match):Match {
             // Optional prioritization only. A failed hint write cannot change a verified match.
-            if(!match.sameDocument)runCatching {catalog.remember(source,match.uri)}
+            if(!match.sameDocument)runCatching {
+                catalog.remember(source,match.uri)
+                sourceKey?.let { catalog.rememberReceipt(it,match.uri,match.stamp?:LocalDocuments.stamp(context,match.uri)) }
+            }
             return match
         }
 
@@ -172,6 +175,21 @@ internal class DestinationDuplicates(
             return null
         }
 
+        suspend fun receiptMatch(tryMoved:Boolean):Match? {
+            val key=sourceKey?:return null
+            for(receipt in catalog.receipts(key)) {
+                catalog.direct(receipt.destId)?.let { row->
+                    if(!newOnly || catalog.isBatchOutput(row.rid))verify(row,preferName=true)?.let{return it}
+                }
+                if(tryMoved && !newOnly)receipt.stamp?.let { stamp->
+                    // File providers can change document IDs after renaming/moving.
+                    // Identical stamps merely prioritize potential copies; never prove one.
+                    for(row in catalog.byStamp(stamp))verify(row,preferName=true)?.let{return it}
+                }
+            }
+            return null
+        }
+
         suspend fun named(parent:String?=null):Match? {
             var after=0L
             // One normalized title at a time: the title/rid index supplies ordered keyset pages.
@@ -203,6 +221,7 @@ internal class DestinationDuplicates(
         try {
             if(newOnly) {
                 check(inventoryComplete) { "Destination inventory is incomplete" }
+                receiptMatch(false)?.let{return it}
                 var afterDuration=0L
                 var afterId=0L
                 while(true) {
@@ -216,6 +235,7 @@ internal class DestinationDuplicates(
             // Previously verified source-to-destination route, useful for re-runs with
             // changed filenames/tags. This performs a fresh full verification, not trust.
             catalog.hinted(source)?.let { row -> verify(row,preferName=true)?.let{return it} }
+            receiptMatch(inventoryComplete)?.let{return it}
             // Warm exact title lookup before touching the directory tree.
             named()?.let{return it}
             if(!inventoryComplete && !preferOrganized)directFiles(destination.root)?.let{return it}
@@ -236,6 +256,8 @@ internal class DestinationDuplicates(
                 if(folder==null){finishInventory();break}
                 if(folder.titleMatch)named(folder.folder.id)?.let{return it}
             }
+            // Retry receipt stamps after the refreshed inventory can see moved files.
+            receiptMatch(true)?.let{return it}
             // All current files with unchanged headers are found by indexed duration range.
             var afterDuration=0L
             var afterId=0L
@@ -300,10 +322,18 @@ internal class DestinationDuplicates(
         }
     }
 
-    fun added(uri:Uri,path:String,info:LocalAudioFingerprint.Info,parent:Uri) {
+    fun added(uri:Uri,path:String,info:LocalAudioFingerprint.Info,parent:Uri,source:Uri,sourceKey:String?) {
         // An export already succeeded: a cache write failure must not relabel it failed.
         // Stop the following tracks instead of continuing with an incomplete inventory.
-        try {catalog.added(LibraryOutput.Existing(uri,path,LocalDocuments.stamp(context,uri)),info,DocumentsContract.getDocumentId(parent))}
+        try {
+            val stamp=LocalDocuments.stamp(context,uri)
+            catalog.added(LibraryOutput.Existing(uri,path,stamp),info,DocumentsContract.getDocumentId(parent))
+            // Receipts are positive lookup hints on future batches only, even after a rename.
+            runCatching {
+                catalog.remember(source,uri)
+                sourceKey?.let{catalog.rememberReceipt(it,uri,stamp)}
+            }
+        }
         catch(_:Exception){healthy=false}
     }
     fun saveCache(){if(!closed){closed=true;catalog.close()}}

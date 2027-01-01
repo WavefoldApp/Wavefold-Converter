@@ -29,13 +29,13 @@ internal object LocalAudioConverter {
     private val serial = Mutex()
     private const val RESERVE_BYTES = 64L * 1024 * 1024
     enum class State { SAVED, ALREADY_CONVERTED, DESTINATION_CONFLICT, SAME_FORMAT, UNSUPPORTED, FAILED }
-    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false, val cleanupRequested: Boolean = false, val originalRemoved: Boolean = false)
+    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false, val cleanupRequested: Boolean = false, val originalRemoved: Boolean = false, val cleanupEligible:Boolean=false)
     data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false, val checkedFiles: Int = 0)
     private data class Audio(val format: AudioConversionPolicy.Format, val channels: Int, val sampleRate: Int, val durationUs: Long)
 
     private data class Prepared(
         val uri: Uri, val name: String, val size: Long, val audio: Audio,
-        val hints: DestinationSearchHints, val stamp: LocalDocuments.Stamp?,
+        val hints: DestinationSearchHints, val stamp: LocalDocuments.Stamp?, val sourceKey:String?,
     )
     private sealed interface Validation {
         data class Ready(val prepared: Prepared) : Validation
@@ -174,7 +174,7 @@ internal object LocalAudioConverter {
         if (audio.format == target && !organizeLibrary) return finished(State.SAME_FORMAT)
         if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
             return finished(State.UNSUPPORTED, "MP3 supports mono and stereo only")
-        val prepared = Prepared(uri, name, info?.size ?: 0L, audio, searchHints(context, uri, song, name), before)
+        val prepared = Prepared(uri, name, info?.size ?: 0L, audio, searchHints(context, uri, song, name), before, LocalAudioFingerprint.identity(context,uri))
         val duplicate = try { checkExisting(context, song, prepared, target, duplicates, cleanupVerifiedFlac, onChecked = onChecked) }
         finally { prepared.hints.clearScores() }
         if (duplicate != null) return Validation.Finished(duplicate)
@@ -191,13 +191,14 @@ internal object LocalAudioConverter {
         val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
         val sourceStamp = if (clean) prepared.stamp else null
         val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs),
-            prepared.hints, onChecked, newOnly) ?: return null
+            prepared.hints, onChecked, newOnly, prepared.sourceKey) ?: return null
         coroutineContext.ensureActive()
         val removed = clean && !duplicate.sameDocument &&
             LocalDocuments.deleteVerifiedFlac(context,uri,sourceStamp,duplicate.uri,duplicate.stamp)
         return Result(song, State.ALREADY_CONVERTED, duplicate.path,
             reviewOriginal = !duplicate.sameDocument && !clean && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3),
-            cleanupRequested = clean, originalRemoved = removed)
+            cleanupRequested = clean, originalRemoved = removed,
+            cleanupEligible = !duplicate.sameDocument && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3)
     }
 
     private suspend fun convertOne(
@@ -259,11 +260,11 @@ internal object LocalAudioConverter {
                     }
                 }
                 require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
+                if (size > 0) check(stagedSource.length() == size) { "Incomplete source copy" }
                 coroutineContext.ensureActive()
                 original = metadata(stagedSource)
                 planned = plan(original)
                 if (audio.format == target) {
-                    if (size > 0) check(stagedSource.length() == size) { "Incomplete source copy" }
                     check(stagedSource.renameTo(output)) { "Cannot prepare unchanged audio" }
                 } else {
                     check(encode(context, stagedSource, output, log, audio, target, allowInputFallback = false) {
@@ -276,26 +277,52 @@ internal object LocalAudioConverter {
             }
             val originalMetadata = requireNotNull(original)
             val converted = inspect(context, Uri.fromFile(output)) ?: error("Converted file is not valid audio")
-            if (converted.format != target || converted.channels != audio.channels) error("Unexpected output audio")
+            if (converted.format != target || converted.channels != audio.channels ||
+                !ExportIntegrity.durationMatches(audio.durationUs,converted.durationUs))
+                error("Unexpected output audio or duration")
+            check(prepared.stamp==null || LocalDocuments.stamp(context,uri)==prepared.stamp) { "Source changed during conversion" }
             val convertedTags = metadata(output)
             // Refuse a conversion that silently drops standard tags or the primary embedded image.
             if (originalMetadata.tags.any { (key, value) -> convertedTags.tags[key] != value } ||
-                (originalMetadata.cover != null && !originalMetadata.cover.contentEquals(convertedTags.cover)))
+                (originalMetadata.coverDigest != null && !originalMetadata.coverDigest.contentEquals(convertedTags.coverDigest)))
                 error("Output could not preserve metadata or cover")
             coroutineContext.ensureActive()
             val (newUri, relativeName) = destination.create(requireNotNull(planned), target, uri)
             created = newUri
             val outputSize = output.length()
             progress(0.95f)
-            cr.openOutputStream(newUri, "w")?.use { destinationStream ->
+            val copied=cr.openOutputStream(newUri, "w")?.use { destinationStream ->
                 output.inputStream().use { encoded ->
                     copy(encoded, destinationStream, copyBuffer) { count ->
                         progress(0.95f + (count.toDouble() / outputSize).toFloat().coerceIn(0f, 1f) * 0.04f)
                     }
                 }
             } ?: error("Cannot write destination file")
+            check(copied==outputSize) { "Incomplete destination copy" }
+            // Check the persisted, newly created document after closing the writer.
+            // Reject provider truncation and malformed data before marking it saved.
+            val storedSize=LocalDocuments.documentSize(context,newUri) ?: cr.openInputStream(newUri)?.use { incoming ->
+                // Pipe-backed local provider: bounded streaming count only when stat is unavailable.
+                var count=0L
+                while(true){
+                    coroutineContext.ensureActive()
+                    val n=incoming.read(copyBuffer)
+                    if(n<0)break
+                    check(n>0){"Destination read made no progress"}
+                    count+=n
+                    if(count>outputSize)break
+                }
+                count
+            }
+            check(storedSize==outputSize) { "Destination file size could not be verified" }
+            // Header and actual audio track must be readable through the destination
+            // provider; this uses bounded metadata reads, not a second full conversion.
+            val persisted=inspect(context,newUri)?:error("Cannot read exported audio")
+            check(persisted.format==converted.format && persisted.channels==converted.channels &&
+                ExportIntegrity.durationMatches(converted.durationUs,persisted.durationUs)) { "Exported audio differs from converted file" }
             committed = true
-            duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(converted.format, converted.channels, converted.durationUs), requireNotNull(planned).folder.uri)
+            duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(persisted.format, persisted.channels, persisted.durationUs),
+                requireNotNull(planned).folder.uri,uri,prepared.sourceKey)
             return Result(song, State.SAVED, relativeName)
         } finally {
             if (!committed) created?.takeUnless { destination.sameDocument(uri,it) }?.let {
@@ -319,14 +346,19 @@ internal object LocalAudioConverter {
             process.outputStream.close()
             var lastActivity = System.nanoTime()
             var lastSize = -1L
+            var lastMicros = -1L
             var emitted = 0f
             while (!process.waitFor(125, TimeUnit.MILLISECONDS)) {
                 coroutineContext.ensureActive()
                 require(output.parentFile!!.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
-                val size = output.length() + log.length()
-                if (size != lastSize) { lastActivity = System.nanoTime(); lastSize = size }
-                require(System.nanoTime() - lastActivity < TimeUnit.MINUTES.toNanos(2)) { "Audio conversion stalled" }
+                val size = output.length()
                 val micros = readProgress(log)
+                if (size > lastSize || (micros != null && micros > lastMicros)) {
+                    lastActivity = System.nanoTime()
+                    lastSize=maxOf(lastSize,size)
+                    if(micros!=null)lastMicros=maxOf(lastMicros,micros)
+                }
+                require(System.nanoTime() - lastActivity < TimeUnit.MINUTES.toNanos(2)) { "Audio conversion stalled" }
                 if (audio.durationUs > 0 && micros != null) {
                     val fraction = (micros.toDouble() / audio.durationUs).toFloat().coerceIn(0f, 0.95f)
                     if (fraction > emitted) { emitted = fraction; progress(fraction) }
@@ -349,7 +381,7 @@ internal object LocalAudioConverter {
     private suspend fun copy(
         input: InputStream, output: OutputStream, buffer: ByteArray, storage: File? = null,
         onBytes: (suspend (Long) -> Unit)? = null,
-    ) {
+    ): Long {
         var copied = 0L
         var nextStorageCheck = 0L
         var lastReport = System.nanoTime()
@@ -361,6 +393,7 @@ internal object LocalAudioConverter {
             }
             val n = input.read(buffer)
             if (n < 0) break
+            check(n>0) { "Local audio read made no progress" }
             if (n > 0) {
                 output.write(buffer, 0, n)
                 copied += n
@@ -373,6 +406,7 @@ internal object LocalAudioConverter {
         }
         output.flush()
         onBytes?.invoke(copied)
+        return copied
     }
 
     private fun searchHints(context: Context, uri: Uri, song: Track, filename: String): DestinationSearchHints {
@@ -416,22 +450,46 @@ internal object LocalAudioConverter {
     }
 
     private data class Metadata(
-        val tags: Map<LocalMetadataEdit.Field, String>, val cover: ByteArray?,
+        val tags: Map<LocalMetadataEdit.Field, String>, val coverDigest: ByteArray?,
         val albumArtist: String?, val artist: String?, val album: String?, val title: String?, val track: String?,
     )
     private fun metadata(file: File): Metadata {
         val reader = MediaMetadataRetriever()
         try {
             reader.setDataSource(file.absolutePath)
-            val tags = RandomAccessFile(file, "r").use { random ->
+            val parsed = RandomAccessFile(file, "r").use { random ->
                 LocalMetadataEdit.open(random.length()) { offset, length ->
                     if (offset < 0 || length < 0 || offset > random.length() - length) null
                     else ByteArray(length).also { random.seek(offset); random.readFully(it) }
                 }?.snapshot?.values.orEmpty().filterValues { it.isNotBlank() }
             }
-            val cover = reader.embeddedPicture
-            require(cover == null || cover.size <= 16 * 1024 * 1024) { "Embedded cover is too large" }
-            return Metadata(tags, cover,
+            // Even when a large or unusual metadata block exceeds the bounded editor,
+            // compare the standard tags that Android actually reads instead of silently
+            // treating an unsupported parser as an empty tag set.
+            val fields=mapOf(
+                LocalMetadataEdit.Field.TITLE to MediaMetadataRetriever.METADATA_KEY_TITLE,
+                LocalMetadataEdit.Field.ARTIST to MediaMetadataRetriever.METADATA_KEY_ARTIST,
+                LocalMetadataEdit.Field.ALBUM to MediaMetadataRetriever.METADATA_KEY_ALBUM,
+                LocalMetadataEdit.Field.ALBUM_ARTIST to MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST,
+                LocalMetadataEdit.Field.GENRE to MediaMetadataRetriever.METADATA_KEY_GENRE,
+                LocalMetadataEdit.Field.DATE to MediaMetadataRetriever.METADATA_KEY_DATE,
+                LocalMetadataEdit.Field.TRACK to MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER,
+                LocalMetadataEdit.Field.DISC to MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER,
+            )
+            val tags=buildMap {
+                putAll(parsed)
+                fields.forEach { (field,key) -> if(!containsKey(field))
+                    reader.extractMetadata(key)?.takeIf(String::isNotBlank)?.let { put(field,it) } }
+            }
+            val coverDigest=try {
+                reader.embeddedPicture?.let { cover ->
+                    require(cover.size<=16*1024*1024){"Embedded cover is too large"}
+                    java.security.MessageDigest.getInstance("SHA-256").digest(cover)
+                }
+            } catch (_:OutOfMemoryError) { error("Embedded cover is too large to verify") }
+            // Keep only the 32-byte hash; original and output artwork are never
+            // simultaneously retained in the conversion state.
+            return Metadata(tags, coverDigest,
                 tags[LocalMetadataEdit.Field.ALBUM_ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
                 tags[LocalMetadataEdit.Field.ARTIST] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
                 tags[LocalMetadataEdit.Field.ALBUM] ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
