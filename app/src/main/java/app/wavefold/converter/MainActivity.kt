@@ -171,6 +171,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         s.tracks.groupBy {
             when (s.phase(it)) {
                 QueuePhase.SAVED -> 1
+                QueuePhase.DUPLICATE -> 3
                 QueuePhase.SKIPPED, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
                 else -> 0
             }
@@ -179,6 +180,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val waiting = groups[0].orEmpty()
     val converted = groups[1].orEmpty()
     val skipped = groups[2].orEmpty()
+    val duplicates = groups[3].orEmpty()
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         val listState = key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
@@ -259,7 +261,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             if (page == Page.QUEUE || s.running && page == Page.CONVERTER) {
                 item {
                     CardBlock {
-                        Heading(stringResource(if (s.running) R.string.converting else R.string.nav_queue))
+                        Heading(stringResource(if (s.current?.checking == true) R.string.duplicate_checking else if (s.running) R.string.converting else R.string.nav_queue))
                         if (s.running) WaveText(stringResource(R.string.queue_background_info), secondary = true, size = 14)
                         if (batch.total > 0) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,7 +280,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                 if (s.cancelled) item { WaveText(stringResource(R.string.wavefold_convert_cancelled), secondary = true) }
             }
             if (page == Page.QUEUE) {
-                listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
+                listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.duplicate_exists to duplicates, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
                     if (tracks.isNotEmpty()) {
                         val expanded = when (title) {
                             R.string.queue_title -> queueExpanded
@@ -595,6 +597,8 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
     val c = LocalPalette.current
     val stateLabel = stringResource(when (phase) {
         QueuePhase.READY, QueuePhase.WAITING -> R.string.queue_waiting
+        QueuePhase.CHECKING -> R.string.duplicate_checking
+        QueuePhase.DUPLICATE -> R.string.duplicate_exists
         QueuePhase.CONVERTING -> R.string.converting
         QueuePhase.SAVED -> R.string.queue_saved
         QueuePhase.SKIPPED -> R.string.wavefold_convert_same_format
@@ -617,7 +621,11 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
             if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)
         }
         result?.output?.takeIf { it.isNotBlank() }?.let { WaveText(it, secondary = true, size = 12, maxLines = 2) }
-        if (canRemove) Action(stringResource(R.string.remove), primary = false, onClick = remove)
+        if (phase == QueuePhase.DUPLICATE) {
+            WaveText(stringResource(if (result?.reviewOriginal == true) R.string.duplicate_review_original
+                else R.string.duplicate_keep_original), secondary = true, size = 12)
+        }
+        if (canRemove) Action(stringResource(if (phase == QueuePhase.DUPLICATE) R.string.duplicate_remove_queue else R.string.remove), primary = false, onClick = remove)
     }
 }
 private object Artwork {

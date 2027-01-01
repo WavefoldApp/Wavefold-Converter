@@ -28,9 +28,9 @@ import kotlinx.coroutines.sync.Mutex
 internal object LocalAudioConverter {
     private val serial = Mutex()
     private const val RESERVE_BYTES = 64L * 1024 * 1024
-    enum class State { SAVED, SAME_FORMAT, UNSUPPORTED, FAILED }
-    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null)
-    data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float)
+    enum class State { SAVED, ALREADY_CONVERTED, SAME_FORMAT, UNSUPPORTED, FAILED }
+    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false)
+    data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false)
     private data class Audio(val format: AudioConversionPolicy.Format, val channels: Int, val sampleRate: Int, val durationUs: Long)
 
     fun available(context: Context): Boolean =
@@ -61,11 +61,12 @@ internal object LocalAudioConverter {
             val tracks = songs.distinctBy { it.localUri }
             // One reusable buffer for the serial batch, avoiding per-track large allocations.
             val copyBuffer = ByteArray(512 * 1024)
+            val duplicates = DestinationDuplicates(context, destination, target, batchDir)
             for ((index, song) in tracks.withIndex()) {
                 coroutineContext.ensureActive()
-                onProgress(Progress(index + 1, tracks.size, song, 0f))
+                onProgress(Progress(index + 1, tracks.size, song, 0f, checking = true))
                 val result = try {
-                    convertOne(context, song, target, destination, organizeLibrary, batchDir, copyBuffer) { value ->
+                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer) { value ->
                         onProgress(Progress(index + 1, tracks.size, song, value))
                     }
                 } catch (e: CancellationException) { throw e }
@@ -87,7 +88,7 @@ internal object LocalAudioConverter {
 
     private suspend fun convertOne(
         context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, progress: suspend (Float) -> Unit,
+        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, progress: suspend (Float) -> Unit,
     ): Result {
         val uri = Uri.parse(song.localUri)
         if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
@@ -106,12 +107,16 @@ internal object LocalAudioConverter {
             val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
             // Query actual format; a matching format is only exported unchanged in library mode.
             val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
+            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs))
+            if (duplicate != null) return Result(song, State.ALREADY_CONVERTED, duplicate.path,
+                reviewOriginal = !duplicate.sameDocument && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3))
             if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
             if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
                 return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
 
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
             coroutineContext.ensureActive()
+            progress(0f)
 
             // A regular, seekable local SAF descriptor can be read directly by the native encoder.
             // The descriptor is opened read-only and kept alive while the child reads its own UID's
@@ -187,6 +192,7 @@ internal object LocalAudioConverter {
                 }
             } ?: error("Cannot write destination file")
             committed = true
+            duplicates.added(newUri, relativeName)
             return Result(song, State.SAVED, relativeName)
         } finally {
             if (!committed) created?.let {

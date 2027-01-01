@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Memeriksa tujuan…</string>
+    <string name="duplicate_exists">Sudah ada di tujuan</string>
+    <string name="duplicate_review_original">Periksa salinan yang ada sebelum menghapus berkas asli. Kemiripan audio tidak menjamin kualitas atau metadata yang sama.</string>
+    <string name="duplicate_keep_original">Simpan berkas asli, terutama jika lossless. Tidak ada berkas yang dihapus.</string>
+    <string name="duplicate_remove_queue">Hapus dari antrean</string>
+</resources>

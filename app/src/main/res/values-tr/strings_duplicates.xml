@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Hedef kontrol ediliyor…</string>
+    <string name="duplicate_exists">Hedefte zaten mevcut</string>
+    <string name="duplicate_review_original">Orijinali kaldırmadan önce mevcut kopyayı kontrol edin. Ses benzerliği aynı kaliteyi veya üst verileri garanti etmez.</string>
+    <string name="duplicate_keep_original">Özellikle kayıpsızsa orijinali saklayın. Hiçbir dosya silinmedi.</string>
+    <string name="duplicate_remove_queue">Kuyruktan kaldır</string>
+</resources>

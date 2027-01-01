@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Vérification du dossier de destination…</string>
+    <string name="duplicate_exists">Existe déjà dans la destination</string>
+    <string name="duplicate_review_original">Vérifiez la copie existante avant de supprimer le fichier original. La similarité audio ne garantit pas une qualité ou des métadonnées identiques.</string>
+    <string name="duplicate_keep_original">Conservez le fichier original, surtout sans perte. Aucun fichier n’a été supprimé.</string>
+    <string name="duplicate_remove_queue">Retirer de la file</string>
+</resources>

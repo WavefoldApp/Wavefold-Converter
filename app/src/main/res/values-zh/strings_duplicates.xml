@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">正在检查目标文件夹…</string>
+    <string name="duplicate_exists">目标文件夹中已存在</string>
+    <string name="duplicate_review_original">删除原文件前请检查现有副本。音频相似并不保证音质或元数据相同。</string>
+    <string name="duplicate_keep_original">请保留原文件，尤其是无损文件。未删除任何文件。</string>
+    <string name="duplicate_remove_queue">从队列中移除</string>
+</resources>

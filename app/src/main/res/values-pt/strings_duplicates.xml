@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Verificando destino…</string>
+    <string name="duplicate_exists">Já existe no destino</string>
+    <string name="duplicate_review_original">Confira a cópia existente antes de remover o original. Áudio semelhante não garante qualidade ou metadados idênticos.</string>
+    <string name="duplicate_keep_original">Mantenha o original, principalmente se for sem perdas. Nenhum arquivo foi apagado.</string>
+    <string name="duplicate_remove_queue">Remover da fila</string>
+</resources>

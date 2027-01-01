@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">בודק את תיקיית היעד…</string>
+    <string name="duplicate_exists">כבר קיים בתיקיית היעד</string>
+    <string name="duplicate_review_original">יש לבדוק את העותק הקיים לפני הסרת המקור. דמיון בצליל אינו מבטיח איכות או מטא־נתונים זהים.</string>
+    <string name="duplicate_keep_original">יש לשמור את המקור, במיוחד אם הוא ללא אובדן. לא נמחקו קבצים.</string>
+    <string name="duplicate_remove_queue">הסרה מהתור</string>
+</resources>

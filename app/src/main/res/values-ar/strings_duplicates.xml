@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">جارٍ التحقق من الوجهة…</string>
+    <string name="duplicate_exists">موجود بالفعل في الوجهة</string>
+    <string name="duplicate_review_original">راجع النسخة الموجودة قبل حذف الأصل. تشابه الصوت لا يضمن تطابق الجودة أو البيانات الوصفية.</string>
+    <string name="duplicate_keep_original">احتفظ بالأصل، خصوصًا إذا كان بلا فقدان. لم تُحذف أي ملفات.</string>
+    <string name="duplicate_remove_queue">إزالة من قائمة الانتظار</string>
+</resources>

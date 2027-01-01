@@ -47,6 +47,17 @@ class ConversionQueueTest {
         assertTrue(stopped.results.containsKey(first.localUri))
     }
 
+    @Test fun destinationDuplicatesAreTerminalButNotReportedAsNewConversions() {
+        val target = "content://local/tree/folder"
+        val duplicate = LocalAudioConverter.Result(first, LocalAudioConverter.State.ALREADY_CONVERTED, "Artist/Album/renamed.flac")
+        val state = QueueSnapshot(tracks = listOf(first), destinationKey = "true:$target", results = mapOf(first.localUri to duplicate))
+        assertEquals(QueuePhase.DUPLICATE,state.phase(first))
+        assertFalse(state.hasWorkFor(target,true))
+        assertTrue(state.hasWorkFor(target,false))
+        assertEquals(1,BatchProgress.from(state).processed)
+        assertEquals(0,BatchProgress.from(state).saved)
+    }
+
     @Test fun rejectedOrFailedAreNeverMarkedSaved() {
         mapOf(LocalAudioConverter.State.SAME_FORMAT to QueuePhase.SKIPPED,
               LocalAudioConverter.State.UNSUPPORTED to QueuePhase.UNSUPPORTED,

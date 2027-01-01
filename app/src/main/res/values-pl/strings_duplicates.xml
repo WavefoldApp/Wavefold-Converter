@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Sprawdzanie folderu docelowego…</string>
+    <string name="duplicate_exists">Już istnieje w folderze docelowym</string>
+    <string name="duplicate_review_original">Sprawdź istniejącą kopię przed usunięciem oryginału. Podobieństwo dźwięku nie gwarantuje identycznej jakości ani metadanych.</string>
+    <string name="duplicate_keep_original">Zachowaj oryginał, szczególnie bezstratny. Nie usunięto żadnych plików.</string>
+    <string name="duplicate_remove_queue">Usuń z kolejki</string>
+</resources>

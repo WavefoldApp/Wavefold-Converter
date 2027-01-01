@@ -26,13 +26,13 @@ class ConversionService : Service() {
 
     private data class NoticeFrame(
         val processed: Int, val total: Int, val percent: Int,
-        val activeUri: String?, val activeTitle: String?, val activePercent: Int,
+        val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true)
             }
         }
     }
@@ -133,7 +133,7 @@ class ConversionService : Service() {
         val percent = NumberFormat.getPercentInstance()
         fun fmtPercent(value: Int) = percent.format(value / 100.0)
         val count = "${number.format(frame.processed)}/${number.format(frame.total)}"
-        val title = "${getString(R.string.converting)} · $count · ${fmtPercent(frame.percent)}"
+        val title = "${getString(if (frame.checking) R.string.duplicate_checking else R.string.converting)} · $count · ${fmtPercent(frame.percent)}"
         val activeText = frame.activeTitle?.let { "$it · ${fmtPercent(frame.activePercent)}" }
             ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)

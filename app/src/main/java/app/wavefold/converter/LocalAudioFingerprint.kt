@@ -1,0 +1,176 @@
+package app.wavefold.converter
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import java.io.DataOutputStream
+import java.io.File
+import java.nio.ByteOrder
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** Decode locally through Android, with bounded temporary storage and no write access to the source. */
+internal object LocalAudioFingerprint {
+    data class Info(val format: AudioConversionPolicy.Format, val channels: Int, val durationUs: Long)
+    fun info(context: Context, uri: Uri): Info? {
+        val ex = MediaExtractor()
+        return try {
+            ex.setDataSource(context,uri,null)
+            val f = (0 until ex.trackCount).map(ex::getTrackFormat).firstOrNull {
+                AudioConversionPolicy.fromMime(it.getString(MediaFormat.KEY_MIME)) != null
+            } ?: return null
+            Info(AudioConversionPolicy.fromMime(f.getString(MediaFormat.KEY_MIME))!!,
+                f.getInteger(MediaFormat.KEY_CHANNEL_COUNT), f.getLong(MediaFormat.KEY_DURATION))
+        } catch (_: Exception) { null } finally { ex.release() }
+    }
+
+    /** Container-independent hash of compressed audio packets; tags and embedded images are excluded. */
+    suspend fun packetHash(context: Context, uri: Uri): ByteArray? {
+        val ctx = coroutineContext
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(context,uri,null)
+            val track = (0 until ex.trackCount).firstOrNull {
+                AudioConversionPolicy.fromMime(ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)) != null
+            } ?: return null
+            ex.selectTrack(track)
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteBuffer.allocate(1024*1024)
+            var packets = 0L
+            while (true) {
+                ctx.ensureActive()
+                buffer.clear()
+                val size = ex.readSampleData(buffer,0)
+                if (size < 0) break
+                check(size in 1..buffer.capacity())
+                buffer.position(0); buffer.limit(size)
+                digest.update(buffer)
+                packets++
+                if (!ex.advance()) break
+            }
+            return if (packets > 0) digest.digest() else null
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { return null }
+        finally { ex.release() }
+    }
+
+    suspend fun decode(context: Context, uri: Uri, output: File): AudioFingerprint.Signature? {
+        val ctx = coroutineContext
+        val ex = MediaExtractor()
+        var codec: MediaCodec? = null
+        var success = false
+        try {
+            ex.setDataSource(context,uri,null)
+            val track = (0 until ex.trackCount).firstOrNull {
+                AudioConversionPolicy.fromMime(ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)) != null
+            } ?: return null
+            ex.selectTrack(track)
+            val format = ex.getTrackFormat(track)
+            val duration = format.getLong(MediaFormat.KEY_DURATION)
+            if (duration !in 5_000_000L..AudioFingerprint.MAX_SECONDS*1_000_000L) return null
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            if (channels !in 1..2) return null
+            val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            codec = decoder
+            decoder.configure(format,null,null,0)
+            decoder.start()
+            var fed = false; var done = false
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var encoding = AudioFormat.ENCODING_PCM_16BIT
+            var phase = 0; var count = 0; var frames = 0L
+            val sums = DoubleArray(channels)
+            val bufInfo = MediaCodec.BufferInfo()
+            var lastActivity = System.nanoTime()
+            DataOutputStream(output.outputStream().buffered(64*1024)).use { out ->
+                while (!done) {
+                    ctx.ensureActive()
+                    check(System.nanoTime()-lastActivity < 30_000_000_000L)
+                    if (!fed) {
+                        val i = decoder.dequeueInputBuffer(5000)
+                        if (i >= 0) {
+                            val buffer = decoder.getInputBuffer(i) ?: error("No input buffer")
+                            buffer.clear()
+                            val size = ex.readSampleData(buffer,0)
+                            if (size < 0) {
+                                decoder.queueInputBuffer(i,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                fed = true
+                            } else {
+                                decoder.queueInputBuffer(i,0,size,ex.sampleTime,0)
+                                ex.advance()
+                            }
+                            lastActivity = System.nanoTime()
+                        }
+                    }
+                    val index = decoder.dequeueOutputBuffer(bufInfo,5000)
+                    if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val f = decoder.outputFormat
+                        val nextRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        check(f.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == channels)
+                        check(frames == 0L || nextRate == rate)
+                        rate = nextRate
+                        encoding = if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) f.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
+                    } else if (index >= 0) {
+                        try {
+                            val raw = decoder.getOutputBuffer(index)
+                            if (bufInfo.size > 0 && raw != null && bufInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                                raw.order(ByteOrder.LITTLE_ENDIAN)
+                                raw.position(bufInfo.offset); raw.limit(bufInfo.offset+bufInfo.size)
+                                val bytes = when (encoding) {
+                                    AudioFormat.ENCODING_PCM_16BIT -> 2
+                                    AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
+                                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                    else -> error("Unsupported PCM")
+                                }
+                                check(rate >= AudioFingerprint.RATE && raw.remaining() % (bytes*channels) == 0)
+                                while (raw.remaining() >= bytes*channels) {
+                                    for (c in 0 until channels) {
+                                        sums[c] += when (encoding) {
+                                            AudioFormat.ENCODING_PCM_FLOAT -> raw.float.toDouble()*32768
+                                            AudioFormat.ENCODING_PCM_32BIT -> raw.int/65536.0
+                                            AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                                                val lo = raw.get().toInt() and 255
+                                                val mi = raw.get().toInt() and 255
+                                                val hi = raw.get().toInt()
+                                                ((hi shl 16) or (mi shl 8) or lo)/256.0
+                                            }
+                                            else -> raw.short.toDouble()
+                                        }
+                                    }
+                                    count++
+                                    phase += AudioFingerprint.RATE
+                                    if (phase >= rate) {
+                                        phase -= rate
+                                        for (c in 0 until channels) {
+                                            out.writeShort((sums[c]/count).toInt().coerceIn(-32768,32767))
+                                            sums[c] = 0.0
+                                        }
+                                        count = 0; frames++
+                                        check(frames <= AudioFingerprint.RATE*AudioFingerprint.MAX_SECONDS.toLong())
+                                    }
+                                }
+                            }
+                            done = bufInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        } finally { decoder.releaseOutputBuffer(index,false) }
+                        lastActivity = System.nanoTime()
+                    }
+                }
+            }
+            check(frames >= AudioFingerprint.RATE*5L)
+            check(AudioFingerprint.durationCandidate(duration, frames*1_000_000L/AudioFingerprint.RATE))
+            success = true
+            return AudioFingerprint.Signature(output,channels,frames)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { return null }
+        finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            ex.release()
+            if (!success) output.delete()
+        }
+    }
+}

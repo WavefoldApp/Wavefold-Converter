@@ -18,16 +18,17 @@ internal data class QueueSnapshot(
     fun hasWorkFor(selectedUri: String?, organize: Boolean): Boolean {
         if (selectedUri == null || tracks.isEmpty()) return false
         if (destinationKey != "$organize:$selectedUri") return true
-        return tracks.any { results[it.localUri]?.state != LocalAudioConverter.State.SAVED }
+        return tracks.any { results[it.localUri]?.state !in completedStates }
     }
 
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
+        LocalAudioConverter.State.ALREADY_CONVERTED -> QueuePhase.DUPLICATE
         LocalAudioConverter.State.SAME_FORMAT -> QueuePhase.SKIPPED
         LocalAudioConverter.State.UNSUPPORTED -> QueuePhase.UNSUPPORTED
         LocalAudioConverter.State.FAILED -> QueuePhase.FAILED
         null -> when {
-            running && current?.song?.localUri == track.localUri -> QueuePhase.CONVERTING
+            running && current?.song?.localUri == track.localUri -> if (current.checking) QueuePhase.CHECKING else QueuePhase.CONVERTING
             running -> QueuePhase.WAITING
             cancelled || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
             else -> QueuePhase.READY
@@ -41,7 +42,9 @@ internal data class QueueSnapshot(
     }
 }
 
-internal enum class QueuePhase { READY, WAITING, CONVERTING, SAVED, SKIPPED, UNSUPPORTED, FAILED, STOPPED }
+internal val completedStates = setOf(LocalAudioConverter.State.SAVED, LocalAudioConverter.State.ALREADY_CONVERTED)
+
+internal enum class QueuePhase { READY, WAITING, CHECKING, CONVERTING, SAVED, DUPLICATE, SKIPPED, UNSUPPORTED, FAILED, STOPPED }
 internal data class BatchRequest(
     val tracks: List<Track>, val format: AudioConversionPolicy.Format,
     val tree: Uri, val releaseTree: Boolean, val organizeLibrary: Boolean = false

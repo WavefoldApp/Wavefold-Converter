@@ -26,6 +26,19 @@ As conversões em andamento pertencem ao serviço, não à tela. Encerramento fo
 
 A tela Configurações → Sobre exibe a versão instalada e o link do projeto. Configurações → Atualizações consulta o GitHub oficial, pode notificar uma vez por versão e baixa arquivos somente quando você toca em Baixar. Verifica SHA-256, pacote, código de versão e certificado exclusivo do Converter antes de abrir o instalador Android. A consulta automática é desativável, com opção de incluir betas. A conversão permanece offline e nenhum áudio é enviado.
 
+
+### Verificação de duplicatas
+Antes da conversão, o app verifica a pasta de destino escolhida e todas as suas
+subpastas, procurando o formato desejado. Compara duração, assinatura dos
+pacotes de áudio no mesmo formato e assinatura do áudio decodificado entre
+formatos. Correspondências fortes aparecem como “Já existe no destino”, com o
+caminho relativo. Nome, pasta e metadados não definem a correspondência.
+A comparação decodificada atende faixas mono/estéreo de 5 segundos a 20 minutos;
+arquivos ilegíveis ou comparações inconclusivas não comprovam duplicidade.
+Tudo ocorre localmente. Nenhum original ou arquivo existente é apagado ou
+sobrescrito automaticamente. Confira a cópia e seus metadados antes de remover
+um original; preserve arquivos sem perdas se só existir uma cópia com perdas.
+
 ## Desenvolvimento
 JDK 21, Android SDK 37 e Gradle Wrapper:
 

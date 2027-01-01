@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">در حال بررسی مقصد…</string>
+    <string name="duplicate_exists">از قبل در مقصد وجود دارد</string>
+    <string name="duplicate_review_original">پیش از حذف فایل اصلی، نسخهٔ موجود را بررسی کنید. شباهت صدا کیفیت یا فرادادهٔ یکسان را تضمین نمی‌کند.</string>
+    <string name="duplicate_keep_original">فایل اصلی را نگه دارید، به‌ویژه اگر بدون افت کیفیت است. هیچ فایلی حذف نشده است.</string>
+    <string name="duplicate_remove_queue">حذف از صف</string>
+</resources>

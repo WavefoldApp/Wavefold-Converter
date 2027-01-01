@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">保存先を確認中…</string>
+    <string name="duplicate_exists">保存先に既に存在します</string>
+    <string name="duplicate_review_original">元のファイルを削除する前に既存のコピーを確認してください。音声の類似性は品質やメタデータの一致を保証しません。</string>
+    <string name="duplicate_keep_original">特にロスレスの場合は元のファイルを保持してください。ファイルは削除されていません。</string>
+    <string name="duplicate_remove_queue">キューから削除</string>
+</resources>

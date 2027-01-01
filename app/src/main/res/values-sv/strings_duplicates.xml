@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Kontrollerar målmappen…</string>
+    <string name="duplicate_exists">Finns redan i målmappen</string>
+    <string name="duplicate_review_original">Kontrollera den befintliga kopian innan du tar bort originalet. Liknande ljud garanterar inte identisk kvalitet eller metadata.</string>
+    <string name="duplicate_keep_original">Behåll originalet, särskilt om det är förlustfritt. Inga filer har raderats.</string>
+    <string name="duplicate_remove_queue">Ta bort från kön</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Zielordner wird geprüft…</string>
+    <string name="duplicate_exists">Bereits im Ziel vorhanden</string>
+    <string name="duplicate_review_original">Prüfe die vorhandene Kopie, bevor du das Original entfernst. Ähnlicher Klang garantiert keine identische Qualität oder Metadaten.</string>
+    <string name="duplicate_keep_original">Behalte das Original, besonders bei verlustfreien Dateien. Es wurden keine Dateien gelöscht.</string>
+    <string name="duplicate_remove_queue">Aus Warteschlange entfernen</string>
+</resources>

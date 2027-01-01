@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Đang kiểm tra thư mục đích…</string>
+    <string name="duplicate_exists">Đã có trong thư mục đích</string>
+    <string name="duplicate_review_original">Kiểm tra bản sao hiện có trước khi xóa bản gốc. Âm thanh tương tự không đảm bảo chất lượng hoặc siêu dữ liệu giống nhau.</string>
+    <string name="duplicate_keep_original">Giữ bản gốc, nhất là tệp không mất dữ liệu. Không có tệp nào bị xóa.</string>
+    <string name="duplicate_remove_queue">Xóa khỏi hàng đợi</string>
+</resources>

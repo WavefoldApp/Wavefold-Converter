@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">대상 폴더 확인 중…</string>
+    <string name="duplicate_exists">대상 폴더에 이미 있음</string>
+    <string name="duplicate_review_original">원본을 삭제하기 전에 기존 복사본을 확인하세요. 오디오 유사성이 동일한 품질이나 메타데이터를 보장하지는 않습니다.</string>
+    <string name="duplicate_keep_original">특히 무손실 파일은 원본을 보관하세요. 삭제된 파일이 없습니다.</string>
+    <string name="duplicate_remove_queue">대기열에서 제거</string>
+</resources>

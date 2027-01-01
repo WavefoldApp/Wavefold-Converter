@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Проверка папки назначения…</string>
+    <string name="duplicate_exists">Уже есть в папке назначения</string>
+    <string name="duplicate_review_original">Проверьте существующую копию перед удалением оригинала. Сходство звука не гарантирует одинаковое качество или метаданные.</string>
+    <string name="duplicate_keep_original">Сохраните оригинал, особенно в формате без потерь. Файлы не удалены.</string>
+    <string name="duplicate_remove_queue">Убрать из очереди</string>
+</resources>

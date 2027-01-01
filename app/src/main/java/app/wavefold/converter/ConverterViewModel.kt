@@ -163,7 +163,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         }
         val destinationKey = "$organizeLibrary:$tree"
         val previous = snapshot.results.takeIf { snapshot.destinationKey == destinationKey }.orEmpty()
-        val active = snapshot.tracks.filter { previous[it.localUri]?.state != LocalAudioConverter.State.SAVED }
+        val active = snapshot.tracks.filter { previous[it.localUri]?.state !in completedStates }
         if (active.isEmpty()) {
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
             return
@@ -171,7 +171,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         ConversionSession.cancelPending = false
         ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary)
         ConversionSession.update { s -> s.copy(running = true, cancelled = false, error = null, current = null,
-            destinationKey = destinationKey, results = previous.filterValues { it.state == LocalAudioConverter.State.SAVED }) }
+            destinationKey = destinationKey, results = previous.filterValues { it.state in completedStates }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null

@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">गंतव्य की जाँच हो रही है…</string>
+    <string name="duplicate_exists">गंतव्य में पहले से मौजूद है</string>
+    <string name="duplicate_review_original">मूल फ़ाइल हटाने से पहले मौजूदा प्रति जाँचें। समान ऑडियो से समान गुणवत्ता या मेटाडेटा की गारंटी नहीं मिलती।</string>
+    <string name="duplicate_keep_original">मूल फ़ाइल रखें, खासकर यदि वह दोषरहित है। कोई फ़ाइल नहीं हटाई गई है।</string>
+    <string name="duplicate_remove_queue">कतार से हटाएँ</string>
+</resources>

@@ -13,7 +13,7 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
             uri.authority in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents") &&
             DocumentsContract.isTreeUri(uri)
     }
-    private data class Child(val id: String, val name: String, val directory: Boolean)
+    private data class Child(val id: String, val name: String, val directory: Boolean, val mime: String? = null)
     data class Folder(val uri: Uri, val path: String = "")
     private val root = Folder(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
     private val cr get() = context.contentResolver
@@ -25,9 +25,31 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
         cr.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE),
             null, null, null)?.use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(Child(cursor.getString(0), cursor.getString(1), cursor.getString(2) == Document.MIME_TYPE_DIR))
+                while (cursor.moveToNext()) add(Child(cursor.getString(0), cursor.getString(1), cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getString(2)))
             }.toMutableList()
         } ?: error("Cannot read destination folder")
+    }
+
+    data class Existing(val uri: Uri, val path: String)
+    fun existingAudio(target: AudioConversionPolicy.Format, checkCancelled: () -> Unit): List<Existing> {
+        val pending = ArrayDeque<Folder>()
+        val seen = HashSet<String>()
+        val found = ArrayList<Existing>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            checkCancelled()
+            val parent = pending.removeFirst()
+            if (!seen.add(DocumentsContract.getDocumentId(parent.uri))) continue
+            for (child in children(parent.uri)) {
+                checkCancelled()
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child.id)
+                if (child.directory) pending.add(Folder(uri, parent.path + child.name + "/"))
+                else if (AudioConversionPolicy.fromMime(child.mime) == target ||
+                    child.name.endsWith("." + target.extension, ignoreCase = true))
+                    found.add(Existing(uri, parent.path + child.name))
+            }
+        }
+        return found
     }
 
     fun folder(organize: Boolean, albumArtist: String?, artist: String?, album: String?): Folder {
@@ -69,7 +91,7 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
         check(list.none { it.id == id }) { "Destination file already exists" }
         val scoped = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val actual = displayName(scoped, filename)
-        list.add(Child(id, actual, false))
+        list.add(Child(id, actual, false, target.mime))
         occupied.add(LibraryPathPolicy.key(actual))
         return scoped to (folder.path + actual)
     }

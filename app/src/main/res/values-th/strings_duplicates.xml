@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">กำลังตรวจสอบปลายทาง…</string>
+    <string name="duplicate_exists">มีอยู่แล้วในปลายทาง</string>
+    <string name="duplicate_review_original">ตรวจสอบสำเนาที่มีอยู่ก่อนลบต้นฉบับ เสียงที่คล้ายกันไม่ได้รับประกันคุณภาพหรือข้อมูลเมตาที่เหมือนกัน</string>
+    <string name="duplicate_keep_original">เก็บต้นฉบับไว้ โดยเฉพาะไฟล์แบบไม่สูญเสียคุณภาพ ไม่มีไฟล์ถูกลบ</string>
+    <string name="duplicate_remove_queue">นำออกจากคิว</string>
+</resources>

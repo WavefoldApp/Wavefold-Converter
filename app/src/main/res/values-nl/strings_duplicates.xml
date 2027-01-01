@@ -1,0 +1,7 @@
+<resources>
+    <string name="duplicate_checking">Doelmap controleren…</string>
+    <string name="duplicate_exists">Bestaat al in de doelmap</string>
+    <string name="duplicate_review_original">Controleer de bestaande kopie voordat je het origineel verwijdert. Vergelijkbare audio garandeert geen gelijke kwaliteit of metadata.</string>
+    <string name="duplicate_keep_original">Bewaar het origineel, vooral bij verliesvrije bestanden. Er zijn geen bestanden verwijderd.</string>
+    <string name="duplicate_remove_queue">Uit wachtrij verwijderen</string>
+</resources>
