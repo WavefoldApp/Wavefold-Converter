@@ -28,12 +28,13 @@ class ConversionService : Service() {
         val processed: Int, val total: Int, val percent: Int,
         val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean, val checkedFiles: Int,
         val pauseRequested: Boolean, val paused: Boolean,
+        val validating: Boolean, val validated: Int, val validationTotal: Int,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused, snapshot.validating, snapshot.validated, snapshot.validationTotal)
             }
         }
     }
@@ -81,7 +82,7 @@ class ConversionService : Service() {
             lastNotice = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
             releaseTree(request)
-            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, error = getString(R.string.failed)) }
+            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, validating = false, error = getString(R.string.failed)) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -105,6 +106,15 @@ class ConversionService : Service() {
                             it.copy(results = it.results + (r.song.localUri to r),
                                 current = it.current.takeUnless { progress -> progress?.song?.localUri == r.song.localUri })
                         }
+                        refreshNotice(true)
+                    } },
+                    onValidated = { index, track -> withContext(Dispatchers.Main.immediate) {
+                        ConversionSession.update { it.copy(validated = index + 1,
+                            current = it.current.takeUnless { p -> p?.song?.localUri == track.localUri }) }
+                        refreshNotice()
+                    } },
+                    onValidationFinished = { withContext(Dispatchers.Main.immediate) {
+                        ConversionSession.update { it.copy(validating = false, current = null) }
                         refreshNotice(true)
                     } },
                     organizeLibrary = request.organizeLibrary,
@@ -132,7 +142,7 @@ class ConversionService : Service() {
                 ConversionSession.cancel = null
                 ConversionSession.pauseChanged = null
                 ConversionSession.cancelPending = false
-                ConversionSession.update { it.copy(running = false, current = null, pauseRequested = false, paused = false) }
+                ConversionSession.update { it.copy(running = false, current = null, pauseRequested = false, paused = false, validating = false) }
                 pendingNotice?.cancel()
                 pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -157,14 +167,14 @@ class ConversionService : Service() {
         val number = NumberFormat.getIntegerInstance()
         val percent = NumberFormat.getPercentInstance()
         fun fmtPercent(value: Int) = percent.format(value / 100.0)
-        val count = "${number.format(frame.processed)}/${number.format(frame.total)}"
+        val count = if (frame.validating) "${number.format(frame.validated)}/${number.format(frame.validationTotal)}" else "${number.format(frame.processed)}/${number.format(frame.total)}"
         val stateLabel = when {
             frame.paused -> R.string.queue_paused
             frame.pauseRequested -> R.string.queue_pausing
-            frame.checking -> R.string.duplicate_checking
+            frame.validating || frame.checking -> R.string.duplicate_checking
             else -> R.string.converting
         }
-        val title = "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
+        val title = if (frame.validating) "${getString(stateLabel)} · $count" else "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
         val activeText = frame.activeTitle?.let { if (frame.checking) "$it · ${number.format(frame.checkedFiles)}" else "$it · ${fmtPercent(frame.activePercent)}" }
             ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
@@ -180,7 +190,7 @@ class ConversionService : Service() {
             .setContentText(activeText)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
-            .setProgress(100, frame.percent, frame.checking)
+            .setProgress(100, frame.percent, frame.validating || frame.checking)
             .addAction(Notification.Action.Builder(null,
                 getString(if (frame.pauseRequested) R.string.queue_resume else R.string.queue_pause), pause).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())

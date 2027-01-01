@@ -4,6 +4,7 @@ import android.net.Uri
 import android.content.Context
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.OpenableColumns
 
 internal object LocalDocuments {
     private val localAuthorities = setOf(
@@ -15,6 +16,26 @@ internal object LocalDocuments {
     fun allowed(uri: Uri) = uri.scheme == "content" && uri.authority in localAuthorities
 
     data class Stamp(val size: Long,val modified: Long)
+    data class SourceInfo(val name: String?, val size: Long, val stamp: Stamp?)
+
+    /** Reuse one provider query for filename, length and validation identity. Providers
+     * which do not expose a reliable modification time retain the conservative fallback. */
+    fun sourceInfo(context: Context, uri: Uri): SourceInfo? {
+        fun query(withStamp: Boolean): SourceInfo? {
+            val columns = if (withStamp) arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE, Document.COLUMN_LAST_MODIFIED)
+                else arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+            return context.contentResolver.query(uri, columns, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                val size = if (c.isNull(1)) 0L else c.getLong(1)
+                val stamp = if (withStamp && c.columnCount >= 3 && !c.isNull(2))
+                    Stamp(size, c.getLong(2)).takeIf { it.size > 0 && it.modified > 0 } else null
+                SourceInfo(c.getString(0), size, stamp)
+            }
+        }
+        return runCatching { query(true) }.getOrNull()
+            ?: runCatching { query(false) }.getOrNull()
+    }
+
     // Missing or unreliable provider identity means no destructive cleanup.
     fun stamp(context: Context,uri: Uri): Stamp? = runCatching {
         context.contentResolver.query(uri,arrayOf(Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED),null,null,null)?.use {

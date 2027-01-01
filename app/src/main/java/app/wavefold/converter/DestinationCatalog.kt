@@ -59,6 +59,7 @@ internal class DestinationCatalog(
                     opened.execSQL("INSERT INTO folders(doc_id,path,rank) VALUES(?,?,0)",arrayOf(DocumentsContract.getTreeDocumentId(tree),""))
                 }
                 opened.execSQL("DELETE FROM compared")
+                opened.execSQL("DELETE FROM batch_outputs")
                 opened.setTransactionSuccessful()
             } finally { opened.endTransaction() }
             db=opened
@@ -140,6 +141,11 @@ internal class DestinationCatalog(
         val upper=(duration+2_500_000L).coerceAtLeast(lower)
         return query(NEARBY,listOf(generation.toString(),lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
     }
+    fun newNearby(duration: Long, afterDuration: Long=0, afterId: Long=0): List<Row> {
+        val lower=(duration-2_500_000L).coerceAtLeast(1)
+        val upper=(duration+2_500_000L).coerceAtLeast(lower)
+        return query(NEW_NEARBY,listOf(lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
+    }
     fun pending(): List<Row> = query(PENDING,listOf(generation.toString()))
     fun rowInfo(rows: List<Pair<Row,LocalAudioFingerprint.Info?>>) {
         transaction {
@@ -157,7 +163,10 @@ internal class DestinationCatalog(
     fun added(document: LibraryOutput.Existing, info: LocalAudioFingerprint.Info, parent: String) {
         discover(parent,listOf(document),emptyList(),DestinationSearchHints())
         val id=DocumentsContract.getDocumentId(document.uri)
-        db.execSQL("UPDATE files SET status=1,channels=?,duration=? WHERE doc_id=?",arrayOf<Any>(info.channels,info.durationUs,id))
+        transaction {
+            db.execSQL("UPDATE files SET status=1,channels=?,duration=? WHERE doc_id=?",arrayOf<Any>(info.channels,info.durationUs,id))
+            db.execSQL("INSERT OR REPLACE INTO batch_outputs(rid,duration) SELECT rid,duration FROM files WHERE doc_id=?",arrayOf(id))
+        }
     }
     private fun query(sql:String,args:List<String>): List<Row> = db.rawQuery(sql,args.toTypedArray()).use { c ->
         buildList { while(c.moveToNext()) add(row(c)) }
@@ -183,6 +192,9 @@ internal class DestinationCatalog(
             parent_id=?3,path=?4,title=?5,size=?6,modified=?7,generation=?8 WHERE doc_id=?9"""
         const val INSERT_DOCUMENT="INSERT INTO files(doc_id,parent_id,path,title,size,modified,generation) VALUES(?,?,?,?,?,?,?)"
         const val NEARBY="SELECT $COLUMNS FROM files WHERE generation=? AND duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE"
+        // The separate sparse index contains ONLY outputs from this invocation, not the
+        // million-track destination. The subquery is paginated before joining.
+        const val NEW_NEARBY="SELECT $COLUMNS FROM files WHERE rid IN (SELECT rid FROM batch_outputs WHERE duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE) ORDER BY duration,rid"
         const val PENDING="SELECT $COLUMNS FROM files WHERE generation=? AND status=0 ORDER BY rid LIMIT $PAGE"
     }
 }

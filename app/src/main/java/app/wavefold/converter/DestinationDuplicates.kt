@@ -67,9 +67,9 @@ internal class DestinationDuplicates(
     }
 
     suspend fun find(source:Uri,info:LocalAudioFingerprint.Info,hints:DestinationSearchHints,
-                     onChecked:suspend(Int)->Unit={}):Match? {
+                     onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false):Match? {
         val ctx=coroutineContext
-        catalog.startSearch()
+        if(!newOnly)catalog.startSearch()
         val sourcePcm=File(dir,"source.fingerprint")
         val destPcm=File(dir,"destination.fingerprint")
         var decoded:AudioFingerprint.Signature?=null
@@ -92,12 +92,12 @@ internal class DestinationDuplicates(
             // exclude changed media; current inventory and fallback still run on a miss.
             if(!preferName && (header==null || header.channels!=info.channels ||
                     !AudioFingerprint.durationCandidate(info.durationUs,header.durationUs,2_500_000L)))return null
-            if(current && catalog.alreadyCompared(row.rid))return null
+            if(current && !newOnly && catalog.alreadyCompared(row.rid))return null
             if(info.format==target && sameDocument(source,candidate.uri))return Match(candidate.path,true,candidate.uri)
             report(1)
             val actual=LocalAudioFingerprint.info(context,candidate.uri)?:return null
-            if(current)catalog.compared(row.rid)
-            if(current && row.info!=actual)catalog.rowInfo(listOf(row to actual))
+            if(current && !newOnly)catalog.compared(row.rid)
+            if(current && !newOnly && row.info!=actual)catalog.rowInfo(listOf(row to actual))
             if(actual.format!=target || actual.channels!=info.channels ||
                 !AudioFingerprint.durationCandidate(info.durationUs,actual.durationUs))return null
             if(info.format==target){
@@ -147,6 +147,18 @@ internal class DestinationDuplicates(
         }
 
         try {
+            if(newOnly) {
+                check(inventoryComplete) { "Destination inventory is incomplete" }
+                var afterDuration=0L
+                var afterId=0L
+                while(true) {
+                    ctx.ensureActive()
+                    val page=catalog.newNearby(info.durationUs,afterDuration,afterId)
+                    if(page.isEmpty())return null
+                    afterDuration=page.last().info!!.durationUs;afterId=page.last().rid
+                    for(row in page)verify(row)?.let{return it}
+                }
+            }
             // Warm exact title lookup before touching the directory tree.
             named()?.let{return it}
             if(!inventoryComplete)directFiles(destination.root)?.let{return it}

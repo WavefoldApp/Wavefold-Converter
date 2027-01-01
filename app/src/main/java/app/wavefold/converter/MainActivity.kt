@@ -66,6 +66,7 @@ import androidx.compose.foundation.progressSemantics
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 private data class Colors(val palette: ConverterPalette) {
@@ -94,10 +95,33 @@ internal enum class Page {
 }
 
 class MainActivity : ComponentActivity() {
+    private var updatePolling: Job? = null
+
+    override fun onResume() {
+        super.onResume()
+        updatePolling?.cancel()
+        updatePolling = AppUpdates.foreground(applicationContext)
+    }
+
+    override fun onPause() {
+        updatePolling?.cancel()
+        updatePolling = null
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(AppUpdates.EXTRA_UPDATE_TAG)?.let(AppUpdates::requestPopup)
+        intent.removeExtra(AppUpdates.EXTRA_UPDATE_TAG)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppUpdates.initialize(applicationContext)
+        intent.getStringExtra(AppUpdates.EXTRA_UPDATE_TAG)?.let(AppUpdates::requestPopup)
+        intent.removeExtra(AppUpdates.EXTRA_UPDATE_TAG)
         val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
         setContent {
             var theme by remember { mutableStateOf(ConverterTheme.parse(preferences.getString("theme", null))) }
@@ -193,6 +217,12 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             Action(stringResource(R.string.cancel), primary = false) { askCancel = false; vm.cancel() }
         }
     }
+    val popupOffer=UpdatePolicy.popupOffer(updates.newest,updates.installed,updates.beta,updates.enabled,
+        updates.dismissedTags,updates.requestedTag,s.running || s.loading || askCleanup || askCancel ||
+            (page==Page.UPDATES && updates.requestedTag!=updates.newest?.tag))
+    popupOffer?.let { offer ->
+        UpdateOfferDialog(updates,offer) { AppUpdates.dismissPopup(context,offer.tag) }
+    }
     val progressCache = remember { BatchProgress.Companion.Cache() }
     val batch = progressCache.from(s)
     val groups = remember(s.tracks, s.results, s.running, s.cancelled, s.error) {
@@ -240,7 +270,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                     item {
                         CardBlock {
                             WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
-                            Action(stringResource(R.string.update_title), primary = false) { page = Page.UPDATES }
+                            Action(stringResource(R.string.update_show), primary = false, enabled = !s.running && !s.loading) {
+                                AppUpdates.requestPopup(offer.tag)
+                            }
                         }
                     }
                 }
@@ -296,21 +328,22 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         val label = stringResource(when {
                             s.paused -> R.string.queue_paused
                             s.pauseRequested -> R.string.queue_pausing
-                            s.current?.checking == true -> R.string.duplicate_checking
+                            s.validating || s.current?.checking == true -> R.string.duplicate_checking
                             s.running -> R.string.converting
                             else -> R.string.nav_queue
                         })
                         val checked = s.current?.checkedFiles ?: 0
-                        Heading(if (s.current?.checking == true && checked > 0)
+                        Heading(if ((s.validating || s.current?.checking == true) && checked > 0)
                             label + " · " + java.text.NumberFormat.getIntegerInstance().format(checked) else label)
                         if (s.running) WaveText(stringResource(if (s.pauseRequested) R.string.queue_pause_hint else R.string.queue_background_info),
                             secondary = true, size = 14)
                         if (batch.total > 0) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                WaveText(percent(batch.percent / 100f), size = 28, bold = true, modifier = Modifier.weight(1f))
-                                WaveText("${batch.processed} / ${batch.total}", secondary = true)
+                                WaveText(if(s.validating) "${s.validated} / ${s.validationTotal}" else percent(batch.percent / 100f),
+                                    size = 28, bold = true, modifier = Modifier.weight(1f))
+                                if(!s.validating) WaveText("${batch.processed} / ${batch.total}", secondary = true)
                             }
-                            Progress(if (s.current?.checking == true) null else batch.fraction, tall = true, active = s.running && !s.paused)
+                            Progress(if (s.validating || s.current?.checking == true) null else batch.fraction, tall = true, active = s.running && !s.paused)
                             WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
                         } else WaveText(stringResource(R.string.queue_empty), secondary = true)
                     }
@@ -422,6 +455,38 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     }
 }
 
+/** The same verified download/installer controls are used in the settings and floating offer. */
+@Composable private fun UpdateOfferControls(up: UpdateSnapshot, converting: Boolean) {
+    val context = LocalContext.current
+    if (up.progress != null) {
+        Progress(up.progress)
+        WaveText(percent(up.progress), secondary = true, size = 13)
+    } else Action(stringResource(if (up.ready) R.string.update_install else R.string.update_download),
+        enabled = !converting && !up.checking) {
+        if (up.ready) AppUpdates.install(context) else AppUpdates.download(context)
+    }
+    if (up.installBlocked) WaveText(stringResource(R.string.update_permission), secondary = true)
+}
+
+@Composable private fun UpdateOfferDialog(up: UpdateSnapshot,offer: UpdatePolicy.Candidate,dismiss: () -> Unit) {
+    val c = LocalPalette.current
+    val context = LocalContext.current
+    Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(c.surface)
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            WavefoldSymbol(Modifier.size(width = 70.dp, height = 46.dp))
+            WaveText(stringResource(R.string.update_title),size=24,bold=true,center=true)
+            WaveText(stringResource(R.string.update_available,offer.tag), color=c.primary,bold=true,center=true)
+            WaveText("${stringResource(R.string.update_current,up.installed)} · ${android.text.format.Formatter.formatShortFileSize(context,offer.bytes)}",
+                secondary=true,center=true)
+            UpdateOfferControls(up,converting=false)
+            if(up.failed) WaveText(stringResource(R.string.update_failed),color=c.error,center=true)
+            Action(stringResource(R.string.update_hide),primary=false,onClick=dismiss)
+        }
+    }
+}
+
 @Composable private fun UpdatesCard(converting: Boolean) {
     val context = LocalContext.current
     val up by AppUpdates.state.collectAsState()
@@ -431,13 +496,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         WaveText(stringResource(R.string.update_current, up.installed), secondary = true)
         up.newest?.let { offer ->
             WaveText(stringResource(R.string.update_available, offer.tag), color = c.primary, bold = true)
-            if (up.progress != null) {
-                Progress(up.progress)
-                WaveText(percent(up.progress ?: 0f), secondary = true, size = 13)
-            } else Action(stringResource(if (up.ready) R.string.update_install else R.string.update_download), enabled = !converting) {
-                if (up.ready) AppUpdates.install(context) else AppUpdates.download(context)
-            }
-            if (up.installBlocked) WaveText(stringResource(R.string.update_permission), secondary = true)
+            UpdateOfferControls(up,converting)
         }
         Toggle(stringResource(R.string.update_auto), stringResource(R.string.update_privacy), up.enabled) {
             AppUpdates.enable(context, it)

@@ -181,12 +181,12 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         ConversionSession.cancelPending = false
         ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
         ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null,
-            destinationKey = destinationKey, results = previous.filterValues { it.state in completedStates }) }
+            destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { it.state in completedStates }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
-            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, error = app.getString(R.string.failed)) }
+            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, validating = false, error = app.getString(R.string.failed)) }
         }
     }
     fun togglePause() = ConversionSession.requestPause(!state.value.pauseRequested)

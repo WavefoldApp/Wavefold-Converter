@@ -56,6 +56,8 @@ internal class DestinationSearchHints(
         artists * 16 + album * 4
     }
 
+    fun clearScores() { folderScores.clear() }
+
     fun fileScore(path: String): Int {
         val title = titleKey(path.substringAfterLast('/'))
         return folderScore(path.substringBeforeLast('/', "")) + weight(title, titleKeys) * 32 +

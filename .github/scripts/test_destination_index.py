@@ -93,6 +93,15 @@ class DestinationIndexTest(unittest.TestCase):
             title=db.execute("SELECT rid,doc_id FROM files WHERE title=? AND rid>? ORDER BY rid LIMIT 128",("song 999999",0)).fetchall()
             self.assertEqual(len(title),1)
             self.assertIn("999999.mp3",title[0][1])
+            # After preflight, encoding only compares files exported by THIS batch.
+            # Even with a million old candidates, the sparse index returns only new IDs.
+            db.executemany("INSERT INTO batch_outputs(rid,duration) SELECT rid,duration FROM files WHERE rid=?",[(497501,),(497502,),(500001,)])
+            added=query("NEW_NEARBY")
+            new_rows=db.execute(added,(557500000,562500000,0,0)).fetchall()
+            self.assertEqual([r[0] for r in new_rows],[497501,497502,500001])
+            self.assertTrue(any("batch_outputs_duration" in str(r) for r in db.execute("EXPLAIN QUERY PLAN "+added,(557500000,562500000,0,0))))
+            db.execute("DELETE FROM batch_outputs")
+            self.assertEqual(db.execute(added,(557500000,562500000,0,0)).fetchall(),[])
             # Pending pages have an index even when sparse, and rows removed between scans disappear.
             db.execute("UPDATE files SET status=0,duration=0,channels=0 WHERE rid IN (1,500000,1000000)")
             pending=db.execute(query("PENDING"),("2",)).fetchall()

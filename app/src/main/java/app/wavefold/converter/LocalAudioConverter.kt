@@ -6,7 +6,6 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
@@ -34,6 +33,15 @@ internal object LocalAudioConverter {
     data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false, val checkedFiles: Int = 0)
     private data class Audio(val format: AudioConversionPolicy.Format, val channels: Int, val sampleRate: Int, val durationUs: Long)
 
+    private data class Prepared(
+        val uri: Uri, val name: String, val size: Long, val audio: Audio,
+        val hints: DestinationSearchHints, val stamp: LocalDocuments.Stamp?,
+    )
+    private sealed interface Validation {
+        data class Ready(val prepared: Prepared) : Validation
+        data class Finished(val result: Result) : Validation
+    }
+
     fun available(context: Context): Boolean =
         File(context.applicationInfo.nativeLibraryDir, "libwavefoldconvert.so").canExecute()
 
@@ -48,6 +56,8 @@ internal object LocalAudioConverter {
         shouldProcess: (Track) -> Boolean = { true },
         cleanupVerifiedFlac: Boolean = false,
         beforeTrack: suspend () -> Unit = {},
+        onValidated: suspend (Int, Track) -> Unit = { _, _ -> },
+        onValidationFinished: suspend () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         if (!serial.tryLock()) throw IllegalStateException("A conversion is already running")
         val folder = File(context.cacheDir, "audio-conversion")
@@ -68,37 +78,78 @@ internal object LocalAudioConverter {
             // One reusable buffer for the serial batch, avoiding per-track large allocations.
             val copyBuffer = ByteArray(512 * 1024)
             val duplicates = DestinationDuplicates(context, destination, target, batchDir, warmGeneration).also { batchIndex = it }
-            for ((index, song) in tracks.withIndex()) {
+            // Validate every selected track against a shared destination generation. No
+            // encoder starts before the validation pass finishes; only unresolved items
+            // enter the second pass. Pauses/removals work at both kinds of file boundary.
+            suspend fun report(index: Int, song: Track, value: Float = 0f, checking: Boolean = true,
+                               count: Int = 0) {
+                onProgress(Progress(index + 1, tracks.size, song, value, checking, count))
+            }
+            suspend fun claim(index: Int, song: Track): Boolean {
                 coroutineContext.ensureActive()
-                if (!shouldProcess(song)) continue
+                if (!shouldProcess(song)) return false
                 beforeTrack()
                 coroutineContext.ensureActive()
-                if (!shouldProcess(song)) continue
-                onProgress(Progress(index + 1, tracks.size, song, 0f, checking = true))
-                // The main-thread progress callback claims the active row before checking removal.
-                if (!shouldProcess(song)) continue
-                val result = try {
-                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, cleanupVerifiedFlac,
-                        onChecked = { count -> onProgress(Progress(index + 1, tracks.size, song, 0f, checking = true, checkedFiles = count)) }) { value ->
-                        onProgress(Progress(index + 1, tracks.size, song, value))
-                    }
-                } catch (e: CancellationException) { throw e }
-                catch (e: android.database.sqlite.SQLiteException) { throw e }
-                catch (e: LibraryOutput.Collision) { Result(song, State.DESTINATION_CONFLICT, output = e.path) }
-                catch (e: Exception) { Result(song, State.FAILED, reason = e.localizedMessage?.take(240)) }
-                if (result.state == State.SAVED) {
-                    // Once a complete file is exported, publish that result even if cancellation
-                    // arrives just before the UI update. No next track is started after cancellation.
+                if (!shouldProcess(song)) return false
+                report(index, song)
+                return shouldProcess(song)
+            }
+            suspend fun publish(index: Int, result: Result) {
+                if (result.state == State.SAVED || result.originalRemoved) {
                     withContext(NonCancellable) {
-                        onProgress(Progress(index + 1, tracks.size, song, 1f))
+                        if (result.state == State.SAVED) report(index, result.song, 1f, checking = false)
                         onResult(result)
                     }
-                } else if (result.originalRemoved) {
-                    // A completed destructive action must be reported even if batch cancellation races it.
-                    withContext(NonCancellable) { onResult(result) }
                 } else onResult(result)
                 check(duplicates.healthy) { "Destination index could not be updated" }
             }
+            suspend fun <T> attempt(song: Track, failed: (Result) -> T, block: suspend () -> T): T =
+                try { block() }
+                catch (e: CancellationException) { throw e }
+                catch (e: android.database.sqlite.SQLiteException) { throw e }
+                catch (e: LibraryOutput.Collision) { failed(Result(song, State.DESTINATION_CONFLICT, output = e.path)) }
+                catch (e: Exception) { failed(Result(song, State.FAILED, reason = e.localizedMessage?.take(240))) }
+
+            runBatchPhases(tracks,
+                validate = { index, song ->
+                    if (!claim(index, song)) null else {
+                        val validation = attempt<Validation>(song, { Validation.Finished(it) }) {
+                            validateOne(context, song, target, duplicates, organizeLibrary, cleanupVerifiedFlac,
+                                onChecked = { count -> report(index, song, count = count) })
+                        }
+                        when (validation) {
+                            is Validation.Ready -> validation.prepared
+                            is Validation.Finished -> { publish(index, validation.result); null }
+                        }
+                    }
+                },
+                convert = { index, song, prepared ->
+                    if (claim(index, song)) {
+                        val result = attempt(song, { it }) {
+                            // No old destination rows need to be matched twice for an unchanged
+                            // source. Revalidate changed/unreliably stamped sources conservatively.
+                            val unchanged = prepared.stamp != null && LocalDocuments.stamp(context, prepared.uri) == prepared.stamp
+                            val current = if (unchanged) Validation.Ready(prepared) else validateOne(context, song, target, duplicates, organizeLibrary,
+                                    cleanupVerifiedFlac, onChecked = { count -> report(index, song, count = count) })
+                            when (current) {
+                                is Validation.Finished -> current.result
+                                is Validation.Ready -> {
+                                    val p = current.prepared
+                                    // Earlier exports in this same batch can make another
+                                    // queued source redundant; compare only these new rows.
+                                    val duplicate = if (unchanged) checkExisting(context, song, p, target, duplicates, cleanupVerifiedFlac,
+                                        newOnly = true, onChecked = { count -> report(index, song, count = count) }) else null
+                                    duplicate ?: convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, p) {
+                                            value -> report(index, song, value, checking = false)
+                                        }
+                                }
+                            }
+                        }
+                        publish(index, result)
+                    }
+                },
+                onValidated = onValidated, onValidationFinished = onValidationFinished)
+
         } finally {
             // Even a failed cache close must not permanently lock future conversions.
             try {
@@ -108,12 +159,55 @@ internal object LocalAudioConverter {
         }
     }
 
+    private suspend fun validateOne(
+        context: Context, song: Track, target: AudioConversionPolicy.Format,
+        duplicates: DestinationDuplicates, organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean,
+        onChecked: suspend (Int) -> Unit,
+    ): Validation {
+        fun finished(state: State, reason: String? = null) = Validation.Finished(Result(song, state, reason = reason))
+        val uri = Uri.parse(song.localUri)
+        if (!LocalDocuments.allowed(uri)) return finished(State.UNSUPPORTED, "Choose on-device audio")
+        val info = LocalDocuments.sourceInfo(context, uri)
+        val before = info?.stamp ?: LocalDocuments.stamp(context, uri)
+        val name = info?.name?.takeIf { it.isNotBlank() } ?: song.title
+        val audio = inspect(context, uri) ?: return finished(State.UNSUPPORTED)
+        if (audio.format == target && !organizeLibrary) return finished(State.SAME_FORMAT)
+        if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
+            return finished(State.UNSUPPORTED, "MP3 supports mono and stereo only")
+        val prepared = Prepared(uri, name, info?.size ?: 0L, audio, searchHints(context, uri, song, name), before)
+        val duplicate = try { checkExisting(context, song, prepared, target, duplicates, cleanupVerifiedFlac, onChecked = onChecked) }
+        finally { prepared.hints.clearScores() }
+        if (duplicate != null) return Validation.Finished(duplicate)
+        return Validation.Ready(prepared.copy(stamp = before?.takeIf { LocalDocuments.stamp(context, uri) == it }))
+    }
+
+    private suspend fun checkExisting(
+        context: Context, song: Track, prepared: Prepared, target: AudioConversionPolicy.Format,
+        duplicates: DestinationDuplicates, cleanupVerifiedFlac: Boolean, newOnly: Boolean = false,
+        onChecked: suspend (Int) -> Unit,
+    ): Result? {
+        val audio=prepared.audio
+        val uri=prepared.uri
+        val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
+        val sourceStamp = if (clean) prepared.stamp else null
+        val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs),
+            prepared.hints, onChecked, newOnly) ?: return null
+        coroutineContext.ensureActive()
+        val removed = clean && !duplicate.sameDocument &&
+            LocalDocuments.deleteVerifiedFlac(context,uri,sourceStamp,duplicate.uri,duplicate.stamp)
+        return Result(song, State.ALREADY_CONVERTED, duplicate.path,
+            reviewOriginal = !duplicate.sameDocument && !clean && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3),
+            cleanupRequested = clean, originalRemoved = removed)
+    }
+
     private suspend fun convertOne(
         context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, cleanupVerifiedFlac: Boolean, onChecked: suspend (Int) -> Unit, progress: suspend (Float) -> Unit,
+        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray,
+        prepared: Prepared, progress: suspend (Float) -> Unit,
     ): Result {
-        val uri = Uri.parse(song.localUri)
-        if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
+        val uri=prepared.uri
+        val name=prepared.name
+        val audio=prepared.audio
         val cr = context.contentResolver
         val stagedSource = File(dir, "source")
         val output = File(dir, "result.${target.extension}")
@@ -121,33 +215,10 @@ internal object LocalAudioConverter {
         var created: Uri? = null
         var committed = false
         try {
-            val info = runCatching {
-                cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) to (if (it.isNull(1)) 0L else it.getLong(1)) else null
-                }
-            }.getOrNull()
-            val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
-            // Query actual format; a matching format is only exported unchanged in library mode.
-            val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
-            if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
-            if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
-                return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
             fun plan(tags: Metadata): LibraryOutput.Plan = destination.plan(
                 destination.folder(organizeLibrary, tags.albumArtist, tags.artist, tags.album),
                 LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target,duplicates::indexedCollision)
-            // Same-name collision is checked before native encoding, even if fingerprinting fails.
             var planned: LibraryOutput.Plan? = null
-            val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
-            val sourceStamp = if (clean) LocalDocuments.stamp(context,uri) else null
-            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs), searchHints(context, uri, song, name), onChecked)
-            if (duplicate != null) {
-                coroutineContext.ensureActive()
-                val removed = clean && !duplicate.sameDocument &&
-                    LocalDocuments.deleteVerifiedFlac(context,uri,sourceStamp,duplicate.uri,duplicate.stamp)
-                return Result(song, State.ALREADY_CONVERTED, duplicate.path,
-                    reviewOriginal = !duplicate.sameDocument && !clean && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3),
-                    cleanupRequested = clean, originalRemoved = removed)
-            }
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
             coroutineContext.ensureActive()
             progress(0f)
@@ -178,7 +249,7 @@ internal object LocalAudioConverter {
             if (original == null) {
                 coroutineContext.ensureActive()
                 output.delete(); log.delete()
-                val size = info?.second ?: 0L
+                val size = prepared.size
                 val input = cr.openInputStream(uri) ?: error("Cannot open local audio")
                 input.use { incoming ->
                     stagedSource.outputStream().use { staged ->

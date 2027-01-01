@@ -20,3 +20,6 @@ CREATE INDEX IF NOT EXISTS files_pending ON files(generation,status,rid);
 CREATE TABLE IF NOT EXISTS folders (doc_id TEXT PRIMARY KEY, path TEXT NOT NULL, rank INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS folders_pending ON folders(done,rank DESC,doc_id);
 CREATE TABLE IF NOT EXISTS compared (rid INTEGER PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS batch_outputs (rid INTEGER PRIMARY KEY, duration INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS batch_outputs_duration ON batch_outputs(duration,rid);
