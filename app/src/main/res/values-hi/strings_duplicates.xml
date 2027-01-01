@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">मूल फ़ाइल हटाने से पहले मौजूदा प्रति जाँचें। समान ऑडियो से समान गुणवत्ता या मेटाडेटा की गारंटी नहीं मिलती।</string>
     <string name="duplicate_keep_original">मूल फ़ाइल रखें, खासकर यदि वह दोषरहित है। कोई फ़ाइल नहीं हटाई गई है।</string>
     <string name="duplicate_remove_queue">कतार से हटाएँ</string>
+    <string name="duplicate_name_conflict">गंतव्य नाम पहले से उपयोग में है</string>
+    <string name="duplicate_cleanup">पहले से परिवर्तित FLAC मूल हटाएँ</string>
+    <string name="duplicate_cleanup_warning">केवल पुष्टि की गई MP3 प्रतियाँ। मूल FLAC स्थायी रूप से हटाई जाएँगी; MP3 की गुणवत्ता कम है।</string>
+    <string name="duplicate_original_removed">मूल FLAC हटाई गई</string>
+    <string name="duplicate_original_retained">मूल सुरक्षित: सत्यापन या अनुमति उपलब्ध नहीं</string>
+    <string name="queue_pause">रोकें</string>
+    <string name="queue_resume">जारी रखें</string>
+    <string name="queue_paused">रुका हुआ</string>
+    <string name="queue_pausing">रोका जा रहा है…</string>
+    <string name="queue_pause_hint">रोकने से पहले मौजूदा ट्रैक पूरा होगा।</string>
 </resources>

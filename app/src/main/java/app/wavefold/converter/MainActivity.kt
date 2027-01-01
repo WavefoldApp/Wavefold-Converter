@@ -127,6 +127,7 @@ private class LocalFolderPicker : ActivityResultContracts.OpenDocumentTree() {
 private class LocalAudioPicker : ActivityResultContracts.OpenMultipleDocuments() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
 }
 
 @Composable
@@ -143,6 +144,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     var organize by rememberSaveable { mutableStateOf(false) }
     var pickedMode by rememberSaveable { mutableStateOf(false) }
     var pendingStartMode by rememberSaveable { mutableStateOf(false) }
+    var cleanupOptIn by rememberSaveable { mutableStateOf(false) }
+    var pendingCleanup by rememberSaveable { mutableStateOf(false) }
+    var askCleanup by rememberSaveable { mutableStateOf(false) }
     val destinations by vm.destinations.collectAsState()
     val selected = destinations[organize]
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
@@ -154,7 +158,28 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         folder.launch(destinations[mode]?.uri?.let(Uri::parse))
     }
     val noticePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (vm.startSelected(pendingStartMode)) page = Page.QUEUE
+        if (vm.startSelected(pendingStartMode,pendingCleanup)) page = Page.QUEUE
+        pendingCleanup = false
+        cleanupOptIn = false
+    }
+    fun startBatch(cleanup: Boolean) {
+        pendingStartMode = organize
+        pendingCleanup = cleanup
+        cleanupOptIn = false
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else {
+            if (vm.startSelected(organize,cleanup)) page = Page.QUEUE
+            pendingCleanup = false
+        }
+    }
+    if (askCleanup) Dialog(onDismissRequest = { askCleanup = false }) {
+        CardBlock {
+            Heading(stringResource(R.string.duplicate_cleanup))
+            WaveText(stringResource(R.string.duplicate_cleanup_warning), secondary = true)
+            Action(stringResource(R.string.duplicate_cleanup)) { askCleanup = false; startBatch(true) }
+            Action(stringResource(R.string.cancel),primary = false) { askCleanup = false }
+        }
     }
     var askCancel by rememberSaveable { mutableStateOf(false) }
     if (askCancel) Dialog(onDismissRequest = { askCancel = false }) {
@@ -171,7 +196,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         s.tracks.groupBy {
             when (s.phase(it)) {
                 QueuePhase.SAVED -> 1
-                QueuePhase.DUPLICATE -> 3
+                QueuePhase.DUPLICATE, QueuePhase.CONFLICT -> 3
                 QueuePhase.SKIPPED, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
                 else -> 0
             }
@@ -240,6 +265,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         WaveText(stringResource(if (s.target == AudioConversionPolicy.Format.FLAC)
                             R.string.wavefold_convert_flac_note else R.string.wavefold_convert_mp3_note), secondary = true)
                         WaveText(stringResource(R.string.wavefold_convert_preserve), secondary = true, size = 13)
+                        if (s.target == AudioConversionPolicy.Format.MP3)
+                            Toggle(stringResource(R.string.duplicate_cleanup),stringResource(R.string.duplicate_cleanup_warning),
+                                cleanupOptIn, !s.running && !s.loading) { cleanupOptIn = it }
                     }
                 }
                 item {
@@ -261,14 +289,21 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             if (page == Page.QUEUE || s.running && page == Page.CONVERTER) {
                 item {
                     CardBlock {
-                        Heading(stringResource(if (s.current?.checking == true) R.string.duplicate_checking else if (s.running) R.string.converting else R.string.nav_queue))
-                        if (s.running) WaveText(stringResource(R.string.queue_background_info), secondary = true, size = 14)
+                        Heading(stringResource(when {
+                            s.paused -> R.string.queue_paused
+                            s.pauseRequested -> R.string.queue_pausing
+                            s.current?.checking == true -> R.string.duplicate_checking
+                            s.running -> R.string.converting
+                            else -> R.string.nav_queue
+                        }))
+                        if (s.running) WaveText(stringResource(if (s.pauseRequested) R.string.queue_pause_hint else R.string.queue_background_info),
+                            secondary = true, size = 14)
                         if (batch.total > 0) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 WaveText(percent(batch.percent / 100f), size = 28, bold = true, modifier = Modifier.weight(1f))
                                 WaveText("${batch.processed} / ${batch.total}", secondary = true)
                             }
-                            Progress(batch.fraction, tall = true, active = s.running)
+                            Progress(batch.fraction, tall = true, active = s.running && !s.paused)
                             WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
                         } else WaveText(stringResource(R.string.queue_empty), secondary = true)
                     }
@@ -300,7 +335,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         }
                         // Keep the rows lazy, and leave conversion state untouched when hidden.
                         if (expanded) items(tracks, key = { it.localUri }) { track ->
-                            QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], !s.running && !s.loading) { vm.remove(track) }
+                            QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], s.canRemove(track)) { vm.remove(track) }
                         }
                     }
                 }
@@ -334,14 +369,14 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize) {
                 s.hasWorkFor(selected?.uri, organize)
             }
-            Action(stringResource(if (s.running) R.string.cancel else R.string.wavefold_convert_audio),
-                enabled = s.running || (selected != null && !s.loading && hasWork && vm.available)) {
-                if (s.running) askCancel = true
-                else if (selected != null) {
-                    pendingStartMode = organize
-                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                        noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else if (vm.startSelected(organize)) page = Page.QUEUE
+            if (s.running) {
+                Action(stringResource(if (s.pauseRequested) R.string.queue_resume else R.string.queue_pause), onClick = vm::togglePause)
+                Action(stringResource(R.string.cancel), primary = false) { askCancel = true }
+            } else Action(stringResource(R.string.wavefold_convert_audio),
+                enabled = selected != null && !s.loading && hasWork && vm.available) {
+                if (selected != null) {
+                    if (cleanupOptIn && s.target == AudioConversionPolicy.Format.MP3) askCleanup = true
+                    else startBatch(false)
                 }
             }
         }
@@ -599,6 +634,7 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
         QueuePhase.READY, QueuePhase.WAITING -> R.string.queue_waiting
         QueuePhase.CHECKING -> R.string.duplicate_checking
         QueuePhase.DUPLICATE -> R.string.duplicate_exists
+        QueuePhase.CONFLICT -> R.string.duplicate_name_conflict
         QueuePhase.CONVERTING -> R.string.converting
         QueuePhase.SAVED -> R.string.queue_saved
         QueuePhase.SKIPPED -> R.string.wavefold_convert_same_format
@@ -621,11 +657,13 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
             if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)
         }
         result?.output?.takeIf { it.isNotBlank() }?.let { WaveText(it, secondary = true, size = 12, maxLines = 2) }
-        if (phase == QueuePhase.DUPLICATE) {
-            WaveText(stringResource(if (result?.reviewOriginal == true) R.string.duplicate_review_original
+        if (phase == QueuePhase.DUPLICATE || phase == QueuePhase.CONFLICT) {
+            WaveText(stringResource(if (result?.originalRemoved == true) R.string.duplicate_original_removed
+                else if (result?.cleanupRequested == true) R.string.duplicate_original_retained
+                else if (result?.reviewOriginal == true) R.string.duplicate_review_original
                 else R.string.duplicate_keep_original), secondary = true, size = 12)
         }
-        if (canRemove) Action(stringResource(if (phase == QueuePhase.DUPLICATE) R.string.duplicate_remove_queue else R.string.remove), primary = false, onClick = remove)
+        if (canRemove) Action(stringResource(R.string.duplicate_remove_queue), primary = false, onClick = remove)
     }
 }
 private object Artwork {

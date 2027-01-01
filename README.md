@@ -13,7 +13,7 @@ or broad storage permission is needed. Conversion is fully offline. Optional upd
 - Select several MP3 or FLAC documents and choose an on-device output folder.
 - Convert MP3 to 24-bit FLAC or FLAC to MP3 (up to 320 kbps).
 - Preserve supported tags and embedded artwork; verify the result before export.
-- Never overwrite the source. Unique destination names and individual results.
+- Never overwrite an existing file. Occupied destination names are skipped rather than suffixed.
 - A queue with embedded cover art, track title, artist, individual progress and a clear distinction between pending, completed and unsuccessful tracks.
 - Background conversion starts explicitly from the app and continues when you leave its screen. The foreground service displays progress and a cancel action in its notification when permitted.
 - Wavefold-native Foundation UI with floating navigation, animated progress and selectable light/dark/system appearance.
@@ -21,16 +21,29 @@ or broad storage permission is needed. Conversion is fully offline. Optional upd
 - Choose a destination folder independently, even before adding tracks; the selected local folder is remembered. Optional Wavefold library destination uses that explicitly selected local folder and organizes output by album artist/album, without overwriting originals.
 - Less CPU effort for lossless FLAC compression and direct local document reading when supported, without intentionally reducing the decoded audio quality.
 
-Before encoding, the selected destination tree (including subfolders) is indexed for
-the requested output format. Tracks are compared by duration, audio packet hash
+Before encoding, a lazy, batch-scoped index searches the selected destination tree
+for the requested output format. Artist and album-artist names (including collaborators),
+album, title and filename prioritize likely folders and tracks; duration and channel count
+narrow the candidates. Unvisited folders are checked on a miss, including renamed or
+moved files anywhere inside the selected tree. Each folder is enumerated once per
+batch and its audio information is reused for subsequent tracks. Tracks are compared
+by duration, audio packet hash
 when already in the target format, and a conservative decoded-audio signature
 for different codecs. Strong matches are shown under “Already exists in destination”
 with the relative path. Renames and tag changes do not determine a match. The
 decoded comparison supports mono/stereo recordings of 5 seconds to 20 minutes;
 unreadable or inconclusive comparisons do not establish a duplicate. All analysis
-is local and temporary. No original or existing destination file is automatically
-deleted or overwritten. Verify the existing copy and its metadata before considering
-removing an original; keep lossless sources when only a lossy copy exists.
+is local and temporary. Occupied target names are blocked before encoding and rechecked at export,
+even when the audio comparison is inconclusive. Pending tracks may be removed during
+a running batch without stopping the active track. Pause and resume are available
+in the app and conversion notification: a pause finishes the current track and
+then suspends the queue without publishing incomplete output. No existing destination file is
+overwritten. Originals are kept by default. For MP3 output, an optional per-batch
+confirmation permits permanent deletion of individually selected FLAC originals
+only after a full audio match to an existing MP3 and verification that both documents
+are unchanged and writable permissions exist. Name-only matches never authorize
+deletion; if verification or permission is unavailable, the original is kept.
+This does not recover quality lost by MP3 encoding.
 
 MP3 is lossy. Converting MP3 to FLAC cannot restore discarded audio information.
 Multichannel audio cannot be silently downmixed to MP3. Format-specific or

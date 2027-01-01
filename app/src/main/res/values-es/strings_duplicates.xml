@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">Revisa la copia existente antes de eliminar el original. Un audio similar no garantiza la misma calidad ni los mismos metadatos.</string>
     <string name="duplicate_keep_original">Conserva el original, especialmente si es sin pérdida. No se ha eliminado ningún archivo.</string>
     <string name="duplicate_remove_queue">Quitar de la cola</string>
+    <string name="duplicate_name_conflict">Nombre de destino ocupado</string>
+    <string name="duplicate_cleanup">Eliminar FLAC originales ya convertidos</string>
+    <string name="duplicate_cleanup_warning">Solo copias MP3 confirmadas. Los FLAC originales se eliminarán permanentemente; MP3 tiene menor calidad.</string>
+    <string name="duplicate_original_removed">FLAC original eliminado</string>
+    <string name="duplicate_original_retained">Original conservado: verificación o permiso no disponible</string>
+    <string name="queue_pause">Pausar</string>
+    <string name="queue_resume">Reanudar</string>
+    <string name="queue_paused">En pausa</string>
+    <string name="queue_pausing">Pausando…</string>
+    <string name="queue_pause_hint">La pista actual se completa antes de pausar.</string>
 </resources>

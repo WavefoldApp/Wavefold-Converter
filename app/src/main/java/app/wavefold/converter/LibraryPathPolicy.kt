@@ -47,6 +47,23 @@ internal object LibraryPathPolicy {
         return component(prefix + originalTitle, stem) + "." + target.extension
     }
 
+    /** Never manufacture a numbered duplicate. Match exact normalized names and previous
+     * provider-generated numeric copies of the same requested name in this folder only. */
+    fun destinationName(inputName: String, target: AudioConversionPolicy.Format): String {
+        val stem = component(inputName.substringBeforeLast('.', inputName), "Wavefold")
+        return "$stem.${target.extension}"
+    }
+
+    fun collision(requested: String, existing: Iterable<String>): String? {
+        val expected = key(requested)
+        val names = existing.toList()
+        names.firstOrNull { key(it) == expected }?.let { return it }
+        val stem = expected.substringBeforeLast('.')
+        val extension = expected.substringAfterLast('.')
+        val numbered = Regex(Regex.escape(stem) + """ \((?:[2-9]|[1-9][0-9]+)\)\.""" + Regex.escape(extension))
+        return names.firstOrNull { numbered.matches(key(it)) }
+    }
+
     private val reserved = setOf("CON", "PRN", "AUX", "NUL") +
         (1..9).flatMap { listOf("COM$it", "LPT$it") }
 

@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">Kontrollera den befintliga kopian innan du tar bort originalet. Liknande ljud garanterar inte identisk kvalitet eller metadata.</string>
     <string name="duplicate_keep_original">Behåll originalet, särskilt om det är förlustfritt. Inga filer har raderats.</string>
     <string name="duplicate_remove_queue">Ta bort från kön</string>
+    <string name="duplicate_name_conflict">Målnamnet är upptaget</string>
+    <string name="duplicate_cleanup">Ta bort redan konverterade FLAC-original</string>
+    <string name="duplicate_cleanup_warning">Endast bekräftade MP3-kopior. FLAC-original raderas permanent; MP3 har lägre kvalitet.</string>
+    <string name="duplicate_original_removed">FLAC-original borttaget</string>
+    <string name="duplicate_original_retained">Original sparat: verifiering eller behörighet saknas</string>
+    <string name="queue_pause">Pausa</string>
+    <string name="queue_resume">Fortsätt</string>
+    <string name="queue_paused">Pausad</string>
+    <string name="queue_pausing">Pausar…</string>
+    <string name="queue_pause_hint">Aktuellt spår slutförs före pausen.</string>
 </resources>

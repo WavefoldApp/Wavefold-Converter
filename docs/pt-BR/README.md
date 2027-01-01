@@ -28,16 +28,29 @@ A tela Configurações → Sobre exibe a versão instalada e o link do projeto. 
 
 
 ### Verificação de duplicatas
-Antes da conversão, o app verifica a pasta de destino escolhida e todas as suas
-subpastas, procurando o formato desejado. Compara duração, assinatura dos
+Antes da conversão, o app usa um índice incremental da pasta de destino escolhida
+e suas subpastas, procurando o formato desejado. Prioriza artista, artistas
+participantes, artista do álbum, álbum, título e nome do arquivo. Duração e canais
+reduzem os candidatos. Se não encontrar, verifica as pastas ainda não visitadas,
+inclusive arquivos renomeados ou movidos dentro do destino escolhido. Cada pasta
+é listada uma vez por lote e seus dados de áudio são reutilizados nas demais faixas.
+Compara duração, assinatura dos
 pacotes de áudio no mesmo formato e assinatura do áudio decodificado entre
 formatos. Correspondências fortes aparecem como “Já existe no destino”, com o
 caminho relativo. Nome, pasta e metadados não definem a correspondência.
 A comparação decodificada atende faixas mono/estéreo de 5 segundos a 20 minutos;
 arquivos ilegíveis ou comparações inconclusivas não comprovam duplicidade.
-Tudo ocorre localmente. Nenhum original ou arquivo existente é apagado ou
-sobrescrito automaticamente. Confira a cópia e seus metadados antes de remover
-um original; preserve arquivos sem perdas se só existir uma cópia com perdas.
+Tudo ocorre localmente. Nomes de destino ocupados são bloqueados antes da
+codificação e conferidos novamente na exportação, mesmo se a assinatura for
+inconclusiva. Faixas pendentes podem ser removidas da fila durante a conversão.
+Pausar e retomar estão disponíveis no app e na notificação: a faixa atual é
+concluída antes da pausa, evitando a exportação de arquivos incompletos.
+Os originais são preservados por padrão. Na conversão para MP3, a limpeza
+opcional exige confirmação a cada lote e só apaga FLAC originais selecionados
+individualmente após correspondência de áudio completa, verificação de que os
+dois documentos não mudaram e permissão de escrita. Nome igual não autoriza
+exclusão. Se a validação ou a permissão falhar, o original é preservado.
+A exclusão é permanente e MP3 não preserva toda a qualidade do FLAC.
 
 ## Desenvolvimento
 JDK 21, Android SDK 37 e Gradle Wrapper:

@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">ตรวจสอบสำเนาที่มีอยู่ก่อนลบต้นฉบับ เสียงที่คล้ายกันไม่ได้รับประกันคุณภาพหรือข้อมูลเมตาที่เหมือนกัน</string>
     <string name="duplicate_keep_original">เก็บต้นฉบับไว้ โดยเฉพาะไฟล์แบบไม่สูญเสียคุณภาพ ไม่มีไฟล์ถูกลบ</string>
     <string name="duplicate_remove_queue">นำออกจากคิว</string>
+    <string name="duplicate_name_conflict">ชื่อไฟล์ปลายทางถูกใช้แล้ว</string>
+    <string name="duplicate_cleanup">ลบไฟล์ FLAC ต้นฉบับที่แปลงแล้ว</string>
+    <string name="duplicate_cleanup_warning">เฉพาะสำเนา MP3 ที่ยืนยันแล้ว ต้นฉบับ FLAC จะถูกลบถาวร และ MP3 มีคุณภาพต่ำกว่า</string>
+    <string name="duplicate_original_removed">ลบ FLAC ต้นฉบับแล้ว</string>
+    <string name="duplicate_original_retained">เก็บต้นฉบับไว้: ไม่สามารถตรวจสอบหรือไม่มีสิทธิ์</string>
+    <string name="queue_pause">หยุดชั่วคราว</string>
+    <string name="queue_resume">ดำเนินการต่อ</string>
+    <string name="queue_paused">หยุดชั่วคราวแล้ว</string>
+    <string name="queue_pausing">กำลังหยุดชั่วคราว…</string>
+    <string name="queue_pause_hint">เพลงปัจจุบันจะแปลงเสร็จก่อนหยุดชั่วคราว</string>
 </resources>

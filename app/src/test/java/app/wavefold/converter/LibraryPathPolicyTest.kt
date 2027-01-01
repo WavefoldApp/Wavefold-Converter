@@ -22,8 +22,8 @@ class LibraryPathPolicyTest {
         assertEquals("Original.flac", LibraryPathPolicy.exportName(true, "Original.mp3", null, "invalid", flac))
         assertEquals("raw name.mp3", LibraryPathPolicy.exportName(false, "raw name.mp3", "Different", "7", flac))
         assertEquals("04. A_B.flac", LibraryPathPolicy.exportName(true, "raw.mp3", "A/B", "4", flac))
-        assertEquals("01. Song (2).flac", AudioConversionPolicy.fileName(
-            LibraryPathPolicy.exportName(true, "raw.mp3", "Song", "1", flac), flac, setOf("01. song.flac")))
+        assertEquals("01. song.flac", LibraryPathPolicy.collision(
+            LibraryPathPolicy.exportName(true, "raw.mp3", "Song", "1", flac), listOf("01. song.flac")))
     }
 
     @Test fun albumArtistKeepsCompilationTracksTogether() {

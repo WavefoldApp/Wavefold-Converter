@@ -18,7 +18,6 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
     private val root = Folder(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
     private val cr get() = context.contentResolver
     private val lists = HashMap<Uri, MutableList<Child>>()
-    private val names = HashMap<Uri, MutableSet<String>>()
     private val directories = HashMap<Pair<Uri, String>, Folder>()
     private fun children(parent: Uri): MutableList<Child> = lists.getOrPut(parent) {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
@@ -31,26 +30,22 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
     }
 
     data class Existing(val uri: Uri, val path: String)
-    fun existingAudio(target: AudioConversionPolicy.Format, checkCancelled: () -> Unit): List<Existing> {
-        val pending = ArrayDeque<Folder>()
-        val seen = HashSet<String>()
-        val found = ArrayList<Existing>()
-        pending.add(root)
-        while (pending.isNotEmpty()) {
-            checkCancelled()
-            val parent = pending.removeFirst()
-            if (!seen.add(DocumentsContract.getDocumentId(parent.uri))) continue
+    private val frontier = DestinationFrontier(root, { DocumentsContract.getDocumentId(it.uri) }, { it.path })
+    fun existingAudio(target: AudioConversionPolicy.Format, hints: DestinationSearchHints,
+                      checkCancelled: () -> Unit): Sequence<List<Existing>> =
+        frontier.batches(hints, checkCancelled) { parent ->
+            val folders = ArrayList<Folder>()
+            val found = ArrayList<Existing>()
             for (child in children(parent.uri)) {
                 checkCancelled()
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child.id)
-                if (child.directory) pending.add(Folder(uri, parent.path + child.name + "/"))
+                if (child.directory) folders.add(Folder(uri, parent.path + child.name + "/"))
                 else if (AudioConversionPolicy.fromMime(child.mime) == target ||
                     child.name.endsWith("." + target.extension, ignoreCase = true))
                     found.add(Existing(uri, parent.path + child.name))
             }
+            folders to found.sortedByDescending { hints.fileScore(it.path) }
         }
-        return found
-    }
 
     fun folder(organize: Boolean, albumArtist: String?, artist: String?, album: String?): Folder {
         if (!organize) return root
@@ -76,25 +71,57 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
         val scoped = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val actual = displayName(scoped, candidate)
         list.add(Child(id, actual, true))
-        names[parent.uri]?.add(LibraryPathPolicy.key(actual))
         Folder(scoped, parent.path + actual + "/")
     }
 
-    fun create(folder: Folder, inputName: String, target: AudioConversionPolicy.Format): Pair<Uri, String> {
-        val list = children(folder.uri)
-        val occupied = names.getOrPut(folder.uri) { list.mapTo(HashSet()) { LibraryPathPolicy.key(it.name) } }
-        val stem = LibraryPathPolicy.component(inputName.substringBeforeLast('.', inputName), "Wavefold")
-        val filename = AudioConversionPolicy.fileNameFromNormalizedNames("$stem.${target.extension}", target, occupied)
+    class Collision(val path: String) : IllegalStateException("Destination already exists: $path")
+    data class Plan(val folder: Folder, val name: String)
+    private fun refreshed(folder: Folder): MutableList<Child> {
+        lists.remove(folder.uri)
+        return children(folder.uri)
+    }
+
+    fun plan(folder: Folder, inputName: String, target: AudioConversionPolicy.Format): Plan {
+        val filename = LibraryPathPolicy.destinationName(inputName,target)
+        LibraryPathPolicy.collision(filename, refreshed(folder).map { it.name })?.let {
+            throw Collision(folder.path + it)
+        }
+        return Plan(folder,filename)
+    }
+
+    /** Recheck immediately before SAF creation, and never accept provider-generated (2) names.
+     * A conflicting provider response is never opened for writing. */
+    fun create(plan: Plan, target: AudioConversionPolicy.Format, original: Uri): Pair<Uri, String> {
+        val folder = plan.folder
+        val list = refreshed(folder)
+        val filename = plan.name
+        LibraryPathPolicy.collision(filename,list.map { it.name })?.let { throw Collision(folder.path + it) }
         val uri = DocumentsContract.createDocument(cr, folder.uri, target.mime, filename)
             ?: error("Cannot create destination file")
         val id = DocumentsContract.getDocumentId(uri)
-        check(list.none { it.id == id }) { "Destination file already exists" }
+        check(list.none { it.id == id }) { "Provider returned an existing document" }
         val scoped = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        val actual = displayName(scoped, filename)
+        check(!sameDocument(original,scoped)) { "Provider returned the source document" }
+        val actual = displayName(scoped, "")
+        if (LibraryPathPolicy.key(actual) != LibraryPathPolicy.key(filename)) {
+            // Only remove the newly created EMPTY placeholder, not an existing audio file.
+            val empty = runCatching {
+                cr.query(scoped,arrayOf(OpenableColumns.SIZE),null,null,null)?.use {
+                    it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L
+                } == true
+            }.getOrDefault(false)
+            if (empty) runCatching { DocumentsContract.deleteDocument(cr,scoped) }
+            lists.remove(folder.uri)
+            throw Collision(folder.path + filename)
+        }
         list.add(Child(id, actual, false, target.mime))
-        occupied.add(LibraryPathPolicy.key(actual))
         return scoped to (folder.path + actual)
     }
+
+    fun sameDocument(a: Uri,b: Uri): Boolean =
+        a == b || a.authority == b.authority && runCatching {
+            DocumentsContract.getDocumentId(a) == DocumentsContract.getDocumentId(b)
+        }.getOrDefault(false)
 
     private fun displayName(uri: Uri, fallback: String): String =
         runCatching { cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -103,8 +130,6 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
 
     fun forget(uri: Uri) {
         val id = DocumentsContract.getDocumentId(uri)
-        lists.forEach { (parent, list) ->
-            if (list.removeAll { it.id == id }) names.remove(parent)
-        }
+        lists.values.forEach { list -> list.removeAll { it.id == id } }
     }
 }

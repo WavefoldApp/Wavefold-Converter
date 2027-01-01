@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">יש לבדוק את העותק הקיים לפני הסרת המקור. דמיון בצליל אינו מבטיח איכות או מטא־נתונים זהים.</string>
     <string name="duplicate_keep_original">יש לשמור את המקור, במיוחד אם הוא ללא אובדן. לא נמחקו קבצים.</string>
     <string name="duplicate_remove_queue">הסרה מהתור</string>
+    <string name="duplicate_name_conflict">שם היעד כבר בשימוש</string>
+    <string name="duplicate_cleanup">מחיקת קובצי FLAC מקוריים שכבר הומרו</string>
+    <string name="duplicate_cleanup_warning">רק עותקי MP3 מאומתים. קובצי FLAC מקוריים יימחקו לצמיתות; איכות MP3 נמוכה יותר.</string>
+    <string name="duplicate_original_removed">קובץ FLAC מקורי הוסר</string>
+    <string name="duplicate_original_retained">המקור נשמר: אימות או הרשאה אינם זמינים</string>
+    <string name="queue_pause">השהיה</string>
+    <string name="queue_resume">המשך</string>
+    <string name="queue_paused">מושהה</string>
+    <string name="queue_pausing">משהה…</string>
+    <string name="queue_pause_hint">הרצועה הנוכחית תושלם לפני ההשהיה.</string>
 </resources>

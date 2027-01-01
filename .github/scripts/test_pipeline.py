@@ -242,6 +242,22 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertIn("organizeLibrary", converter)
         self.assertNotIn("Environment.getExternalStorageDirectory", output)
 
+    def test_duplicate_collision_and_opt_in_cleanup_are_separate(self):
+        source = ROOT / "app/src/main/java/app/wavefold/converter"
+        converter = (source / "LocalAudioConverter.kt").read_text()
+        output = (source / "LibraryOutput.kt").read_text()
+        docs = (source / "LocalDocuments.kt").read_text()
+        self.assertIn("cleanupVerifiedFlac: Boolean = false", converter)
+        self.assertIn("clean && !duplicate.sameDocument", converter)
+        self.assertIn("State.DESTINATION_CONFLICT", converter)
+        self.assertIn("LibraryPathPolicy.collision(filename", output)
+        self.assertNotIn("fileNameFromNormalizedNames", output)
+        self.assertIn("stamp(context,source) != sourceStamp", docs)
+        self.assertIn("stamp(context,copy) != copyStamp", docs)
+        self.assertIn("Document.FLAG_SUPPORTS_DELETE", docs)
+        self.assertIn("it.uri == source && it.isWritePermission", docs)
+        self.assertIn("!shouldProcess(song)", converter)
+
     def test_workflow_pull_requests_cannot_sign_or_publish(self):
         workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()
         jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n((?:(?!^  [a-z]+:\n).)*)", workflow.split("jobs:\n")[1]))

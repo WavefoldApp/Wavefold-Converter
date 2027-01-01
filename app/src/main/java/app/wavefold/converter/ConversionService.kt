@@ -27,12 +27,13 @@ class ConversionService : Service() {
     private data class NoticeFrame(
         val processed: Int, val total: Int, val percent: Int,
         val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean,
+        val pauseRequested: Boolean, val paused: Boolean,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.pauseRequested, snapshot.paused)
             }
         }
     }
@@ -48,6 +49,13 @@ class ConversionService : Service() {
 
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == PAUSE || intent?.action == RESUME) {
+            if (ConversionSession.state.value.running) {
+                ConversionSession.requestPause(intent.action == PAUSE)
+                refreshNotice(true)
+            } else stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == CANCEL) {
             cancelRequested = true
             job?.cancel()
@@ -73,7 +81,7 @@ class ConversionService : Service() {
             lastNotice = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
             releaseTree(request)
-            ConversionSession.update { it.copy(running = false, error = getString(R.string.failed)) }
+            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, error = getString(R.string.failed)) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -82,10 +90,11 @@ class ConversionService : Service() {
             var lock: PowerManager.WakeLock? = null
             try {
                 if (cancelRequested || ConversionSession.cancelPending) throw CancellationException()
-                lock = getSystemService(PowerManager::class.java)
+                val wakeLock = getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WavefoldConverter:encoding")
-                lock.setReferenceCounted(false)
-                lock.acquire(6L * 60 * 60 * 1000)
+                lock = wakeLock
+                wakeLock.setReferenceCounted(false)
+                wakeLock.acquire(6L * 60 * 60 * 1000)
                 LocalAudioConverter.convert(this@ConversionService, request.tracks, request.format, request.tree,
                     onProgress = { p -> withContext(Dispatchers.Main.immediate) {
                         ConversionSession.update { it.copy(current = BatchProgress.acceptProgress(it, p)) }
@@ -98,7 +107,21 @@ class ConversionService : Service() {
                         }
                         refreshNotice(true)
                     } },
-                    organizeLibrary = request.organizeLibrary)
+                    organizeLibrary = request.organizeLibrary,
+                    shouldProcess = { track -> ConversionSession.state.value.tracks.any { it.localUri == track.localUri } },
+                    cleanupVerifiedFlac = request.cleanupVerifiedFlac,
+                    beforeTrack = { withContext(Dispatchers.Main.immediate) {
+                        awaitBatchResume(ConversionSession.state,
+                            onPaused = {
+                                if (wakeLock.isHeld) wakeLock.release()
+                                ConversionSession.update { it.copy(paused = true) }
+                                refreshNotice(true)
+                            }, onResumed = {
+                                if (!wakeLock.isHeld) wakeLock.acquire(6L * 60 * 60 * 1000)
+                                ConversionSession.update { it.copy(paused = false) }
+                                refreshNotice(true)
+                            })
+                    } })
             } catch (_: CancellationException) {
                 ConversionSession.update { it.copy(cancelled = true) }
             } catch (_: Exception) {
@@ -107,8 +130,9 @@ class ConversionService : Service() {
                 if (lock?.isHeld == true) lock.release()
                 releaseTree(request)
                 ConversionSession.cancel = null
+                ConversionSession.pauseChanged = null
                 ConversionSession.cancelPending = false
-                ConversionSession.update { it.copy(running = false, current = null) }
+                ConversionSession.update { it.copy(running = false, current = null, pauseRequested = false, paused = false) }
                 pendingNotice?.cancel()
                 pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -117,6 +141,7 @@ class ConversionService : Service() {
             }
         }
         ConversionSession.cancel = { job?.cancel() }
+        ConversionSession.pauseChanged = { refreshNotice(true) }
         job?.start()
         return START_NOT_STICKY
     }
@@ -133,7 +158,13 @@ class ConversionService : Service() {
         val percent = NumberFormat.getPercentInstance()
         fun fmtPercent(value: Int) = percent.format(value / 100.0)
         val count = "${number.format(frame.processed)}/${number.format(frame.total)}"
-        val title = "${getString(if (frame.checking) R.string.duplicate_checking else R.string.converting)} · $count · ${fmtPercent(frame.percent)}"
+        val stateLabel = when {
+            frame.paused -> R.string.queue_paused
+            frame.pauseRequested -> R.string.queue_pausing
+            frame.checking -> R.string.duplicate_checking
+            else -> R.string.converting
+        }
+        val title = "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
         val activeText = frame.activeTitle?.let { "$it · ${fmtPercent(frame.activePercent)}" }
             ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
@@ -141,12 +172,17 @@ class ConversionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val cancel = PendingIntent.getService(this, 1, Intent(this, ConversionService::class.java).setAction(CANCEL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pause = PendingIntent.getService(this, 2, Intent(this, ConversionService::class.java)
+            .setAction(if (frame.pauseRequested) RESUME else PAUSE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setContentTitle(title)
             .setContentText(activeText)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
             .setProgress(100, frame.percent, false)
+            .addAction(Notification.Action.Builder(null,
+                getString(if (frame.pauseRequested) R.string.queue_resume else R.string.queue_pause), pause).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())
             .build()
     }
@@ -216,6 +252,8 @@ class ConversionService : Service() {
     }
 
     companion object {
+        private const val PAUSE = "app.wavefold.converter.PAUSE"
+        private const val RESUME = "app.wavefold.converter.RESUME"
         const val CANCEL = "app.wavefold.converter.CANCEL"
         private const val CHANNEL = "conversion"
         private const val NOTICE = 100

@@ -73,7 +73,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         ConversionSession.update { it.copy(error = null) }
     }
 
-    fun startSelected(organizeLibrary: Boolean): Boolean {
+    fun startSelected(organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean = false): Boolean {
         val selection = mutableDestinations.value[organizeLibrary] ?: return false
         val tree = Uri.parse(selection.uri)
         if (!hasTreeGrant(tree)) {
@@ -82,7 +82,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
             return false
         }
-        start(tree, organizeLibrary)
+        start(tree, organizeLibrary, cleanupVerifiedFlac)
         return state.value.running
     }
 
@@ -93,10 +93,11 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
 
     private fun release(uri: String) {
         runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
     }
 
     fun remove(track: Track) {
-        if (state.value.running || state.value.loading) return
+        if (!state.value.canRemove(track)) return
         release(track.localUri)
         ConversionSession.update {
             it.copy(tracks = it.tracks.filterNot { t -> t.localUri == track.localUri },
@@ -124,6 +125,8 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
                             app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }.isSuccess
                         if (!persisted) return@mapNotNull null
+                        // Only this individually selected document; providers may deny write access.
+                        runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
                         val fileName = runCatching {
                             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
@@ -150,7 +153,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
-    fun start(tree: Uri, organizeLibrary: Boolean = false) {
+    fun start(tree: Uri, organizeLibrary: Boolean = false, cleanupVerifiedFlac: Boolean = false) {
         val snapshot = state.value
         if (snapshot.running || snapshot.loading || snapshot.tracks.isEmpty() || !available) return
         // Retain only the explicitly picked local destination for the lifetime of the batch.
@@ -169,16 +172,18 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             return
         }
         ConversionSession.cancelPending = false
-        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary)
-        ConversionSession.update { s -> s.copy(running = true, cancelled = false, error = null, current = null,
+        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
+        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null,
             destinationKey = destinationKey, results = previous.filterValues { it.state in completedStates }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
-            ConversionSession.update { it.copy(running = false, error = app.getString(R.string.failed)) }
+            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, error = app.getString(R.string.failed)) }
         }
     }
+    fun togglePause() = ConversionSession.requestPause(!state.value.pauseRequested)
+
     fun cancel() {
         ConversionSession.cancel?.invoke() ?: run {
             if (state.value.running) ConversionSession.cancelPending = true

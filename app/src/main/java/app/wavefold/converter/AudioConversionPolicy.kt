@@ -15,23 +15,6 @@ internal object AudioConversionPolicy {
     fun localUri(value: String?): Boolean =
         value?.startsWith("content://") == true || value?.startsWith("file://") == true
 
-    fun fileName(original: String, target: Format, occupied: Set<String>): String =
-        fileNameFromNormalizedNames(original, target, occupied.mapTo(HashSet()) { it.lowercase() })
-
-    /** The batch normalizes the destination listing once, then updates it after each successful export. */
-    fun fileNameFromNormalizedNames(original: String, target: Format, names: Set<String>): String {
-        val stem = original.substringBeforeLast('.', original)
-            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(120)
-            .ifBlank { "Wavefold" }
-        var sequence = 1
-        while (true) {
-            val suffix = if (sequence == 1) "" else " ($sequence)"
-            val name = "$stem$suffix.${target.extension}"
-            if (name.lowercase() !in names) return name
-            sequence++
-        }
-    }
-
     fun arguments(executable: String, input: String, output: String, from: Format, to: Format, inputSampleRate: Int = 48000): List<String> {
         require(from != to)
         val encoding = when (to) {

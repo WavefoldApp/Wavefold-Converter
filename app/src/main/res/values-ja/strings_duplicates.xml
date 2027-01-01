@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">元のファイルを削除する前に既存のコピーを確認してください。音声の類似性は品質やメタデータの一致を保証しません。</string>
     <string name="duplicate_keep_original">特にロスレスの場合は元のファイルを保持してください。ファイルは削除されていません。</string>
     <string name="duplicate_remove_queue">キューから削除</string>
+    <string name="duplicate_name_conflict">保存先のファイル名は使用済みです</string>
+    <string name="duplicate_cleanup">変換済みのFLAC原本を削除</string>
+    <string name="duplicate_cleanup_warning">確認済みのMP3コピーのみ。FLAC原本は完全に削除されます。MP3は音質が低くなります。</string>
+    <string name="duplicate_original_removed">FLAC原本を削除しました</string>
+    <string name="duplicate_original_retained">原本を保持しました：確認または権限なし</string>
+    <string name="queue_pause">一時停止</string>
+    <string name="queue_resume">再開</string>
+    <string name="queue_paused">一時停止中</string>
+    <string name="queue_pausing">一時停止しています…</string>
+    <string name="queue_pause_hint">現在の曲の変換が完了してから一時停止します。</string>
 </resources>

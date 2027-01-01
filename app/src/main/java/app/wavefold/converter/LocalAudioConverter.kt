@@ -23,13 +23,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 
 /** Converts one track at a time to bounded temporary files, then exports a new SAF document.
- * Never opens an original for writing; never starts a shell, network download or remote service.
+ * Never opens an original for writing; optional cleanup is explicit and limited to verified existing MP3 copies.
+ * Never starts a shell, network download or remote service.
  */
 internal object LocalAudioConverter {
     private val serial = Mutex()
     private const val RESERVE_BYTES = 64L * 1024 * 1024
-    enum class State { SAVED, ALREADY_CONVERTED, SAME_FORMAT, UNSUPPORTED, FAILED }
-    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false)
+    enum class State { SAVED, ALREADY_CONVERTED, DESTINATION_CONFLICT, SAME_FORMAT, UNSUPPORTED, FAILED }
+    data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false, val cleanupRequested: Boolean = false, val originalRemoved: Boolean = false)
     data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false)
     private data class Audio(val format: AudioConversionPolicy.Format, val channels: Int, val sampleRate: Int, val durationUs: Long)
 
@@ -44,6 +45,9 @@ internal object LocalAudioConverter {
         onProgress: suspend (Progress) -> Unit,
         onResult: suspend (Result) -> Unit,
         organizeLibrary: Boolean = false,
+        shouldProcess: (Track) -> Boolean = { true },
+        cleanupVerifiedFlac: Boolean = false,
+        beforeTrack: suspend () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         if (!serial.tryLock()) throw IllegalStateException("A conversion is already running")
         val folder = File(context.cacheDir, "audio-conversion")
@@ -64,12 +68,19 @@ internal object LocalAudioConverter {
             val duplicates = DestinationDuplicates(context, destination, target, batchDir)
             for ((index, song) in tracks.withIndex()) {
                 coroutineContext.ensureActive()
+                if (!shouldProcess(song)) continue
+                beforeTrack()
+                coroutineContext.ensureActive()
+                if (!shouldProcess(song)) continue
                 onProgress(Progress(index + 1, tracks.size, song, 0f, checking = true))
+                // The main-thread progress callback claims the active row before checking removal.
+                if (!shouldProcess(song)) continue
                 val result = try {
-                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer) { value ->
+                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, cleanupVerifiedFlac) { value ->
                         onProgress(Progress(index + 1, tracks.size, song, value))
                     }
                 } catch (e: CancellationException) { throw e }
+                catch (e: LibraryOutput.Collision) { Result(song, State.DESTINATION_CONFLICT, output = e.path) }
                 catch (e: Exception) { Result(song, State.FAILED, reason = e.localizedMessage?.take(240)) }
                 if (result.state == State.SAVED) {
                     // Once a complete file is exported, publish that result even if cancellation
@@ -78,6 +89,9 @@ internal object LocalAudioConverter {
                         onProgress(Progress(index + 1, tracks.size, song, 1f))
                         onResult(result)
                     }
+                } else if (result.originalRemoved) {
+                    // A completed destructive action must be reported even if batch cancellation races it.
+                    withContext(NonCancellable) { onResult(result) }
                 } else onResult(result)
             }
         } finally {
@@ -88,12 +102,12 @@ internal object LocalAudioConverter {
 
     private suspend fun convertOne(
         context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, progress: suspend (Float) -> Unit,
+        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, cleanupVerifiedFlac: Boolean, progress: suspend (Float) -> Unit,
     ): Result {
         val uri = Uri.parse(song.localUri)
         if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
         val cr = context.contentResolver
-        val source = File(dir, "source")
+        val stagedSource = File(dir, "source")
         val output = File(dir, "result.${target.extension}")
         val log = File(dir, "progress.log")
         var created: Uri? = null
@@ -107,9 +121,22 @@ internal object LocalAudioConverter {
             val name = info?.first?.takeIf { it.isNotBlank() } ?: song.title
             // Query actual format; a matching format is only exported unchanged in library mode.
             val audio = inspect(context, uri) ?: return Result(song, State.UNSUPPORTED)
-            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs))
-            if (duplicate != null) return Result(song, State.ALREADY_CONVERTED, duplicate.path,
-                reviewOriginal = !duplicate.sameDocument && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3))
+            fun plan(tags: Metadata): LibraryOutput.Plan = destination.plan(
+                destination.folder(organizeLibrary, tags.albumArtist, tags.artist, tags.album),
+                LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target)
+            // Same-name collision is checked before native encoding, even if fingerprinting fails.
+            var planned: LibraryOutput.Plan? = null
+            val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
+            val sourceStamp = if (clean) LocalDocuments.stamp(context,uri) else null
+            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs), searchHints(context, uri, song, name))
+            if (duplicate != null) {
+                coroutineContext.ensureActive()
+                val removed = clean && !duplicate.sameDocument &&
+                    LocalDocuments.deleteVerifiedFlac(context,uri,sourceStamp,duplicate.uri,duplicate.stamp)
+                return Result(song, State.ALREADY_CONVERTED, duplicate.path,
+                    reviewOriginal = !duplicate.sameDocument && !clean && !(audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3),
+                    cleanupRequested = clean, originalRemoved = removed)
+            }
             if (audio.format == target && !organizeLibrary) return Result(song, State.SAME_FORMAT)
             if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
                 return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
@@ -129,6 +156,7 @@ internal object LocalAudioConverter {
                     val direct = File("/proc/${android.os.Process.myPid()}/fd/${descriptor.fd}")
                     val directMetadata = runCatching { metadata(direct) }.getOrNull()
                     if (directMetadata != null) {
+                        planned = plan(directMetadata)
                         coroutineContext.ensureActive()
                         // A blocked /proc path typically exits before writing even a header. Retry
                         // only an early failure; storage errors, cancellation and mid-encode errors
@@ -146,7 +174,7 @@ internal object LocalAudioConverter {
                 val size = info?.second ?: 0L
                 val input = cr.openInputStream(uri) ?: error("Cannot open local audio")
                 input.use { incoming ->
-                    source.outputStream().use { staged ->
+                    stagedSource.outputStream().use { staged ->
                         copy(incoming, staged, copyBuffer, dir) { count ->
                             if (size > 0) progress((count.toDouble() / size).toFloat().coerceIn(0f, 1f) * if (audio.format == target) 0.95f else 0.05f)
                         }
@@ -154,18 +182,19 @@ internal object LocalAudioConverter {
                 }
                 require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
                 coroutineContext.ensureActive()
-                original = metadata(source)
+                original = metadata(stagedSource)
+                planned = plan(original)
                 if (audio.format == target) {
-                    if (size > 0) check(source.length() == size) { "Incomplete source copy" }
-                    check(source.renameTo(output)) { "Cannot prepare unchanged audio" }
+                    if (size > 0) check(stagedSource.length() == size) { "Incomplete source copy" }
+                    check(stagedSource.renameTo(output)) { "Cannot prepare unchanged audio" }
                 } else {
-                    check(encode(context, source, output, log, audio, target, allowInputFallback = false) {
+                    check(encode(context, stagedSource, output, log, audio, target, allowInputFallback = false) {
                         progress(0.05f + it * (0.90f / 0.95f))
                     }) { "Audio encoding failed" }
                 }
                 // No further source read is needed once metadata has been captured and the
                 // encoder has exited; release temporary storage before SAF export.
-                source.delete()
+                stagedSource.delete()
             }
             val originalMetadata = requireNotNull(original)
             val converted = inspect(context, Uri.fromFile(output)) ?: error("Converted file is not valid audio")
@@ -176,11 +205,7 @@ internal object LocalAudioConverter {
                 (originalMetadata.cover != null && !originalMetadata.cover.contentEquals(convertedTags.cover)))
                 error("Output could not preserve metadata or cover")
             coroutineContext.ensureActive()
-            val folder = destination.folder(organizeLibrary,
-                originalMetadata.albumArtist, originalMetadata.artist, originalMetadata.album)
-            val exportName = LibraryPathPolicy.exportName(organizeLibrary, name,
-                originalMetadata.title, originalMetadata.track, target)
-            val (newUri, relativeName) = destination.create(folder, exportName, target)
+            val (newUri, relativeName) = destination.create(requireNotNull(planned), target, uri)
             created = newUri
             val outputSize = output.length()
             progress(0.95f)
@@ -195,10 +220,10 @@ internal object LocalAudioConverter {
             duplicates.added(newUri, relativeName)
             return Result(song, State.SAVED, relativeName)
         } finally {
-            if (!committed) created?.let {
+            if (!committed) created?.takeUnless { destination.sameDocument(uri,it) }?.let {
                 if (runCatching { DocumentsContract.deleteDocument(cr, it) }.getOrDefault(false)) destination.forget(it)
             }
-            source.delete(); output.delete(); log.delete()
+            stagedSource.delete(); output.delete(); log.delete()
         }
     }
 
@@ -270,6 +295,25 @@ internal object LocalAudioConverter {
         }
         output.flush()
         onBytes?.invoke(copied)
+    }
+
+    private fun searchHints(context: Context, uri: Uri, song: Track, filename: String): DestinationSearchHints {
+        // Read tags without extracting the cover or opening/staging the entire source.
+        val reader = MediaMetadataRetriever()
+        var artist: String? = null
+        var albumArtist: String? = null
+        var title: String? = null
+        var album: String? = null
+        try {
+            reader.setDataSource(context, uri)
+            artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            albumArtist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+            title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            album = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+        } catch (_: Exception) {
+            // Missing/broken tags only reduce prioritization, never duplicate coverage.
+        } finally { reader.release() }
+        return DestinationSearchHints(listOf(artist, albumArtist, song.artist), album, listOf(title, song.title, filename))
     }
 
     private fun inspect(context: Context, uri: Uri): Audio? {

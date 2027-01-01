@@ -58,6 +58,23 @@ class ConversionQueueTest {
         assertEquals(0,BatchProgress.from(state).saved)
     }
 
+    @Test fun waitingTrackCanBeRemovedDuringBatchButActiveCannot() {
+        val active = selected.copy(running = true,current = LocalAudioConverter.Progress(1,2,first,0.5f))
+        assertFalse(active.canRemove(first))
+        assertTrue(active.canRemove(second))
+        val removed=active.copy(tracks=listOf(first))
+        assertFalse(removed.canRemove(second))
+        assertEquals(1,BatchProgress.from(removed).total)
+    }
+
+    @Test fun occupiedNamesAreBlockedWithoutClaimingAudioMatch() {
+        val conflict = LocalAudioConverter.Result(first,LocalAudioConverter.State.DESTINATION_CONFLICT,"02. Alive.mp3")
+        val state = selected.copy(results=mapOf(first.localUri to conflict))
+        assertEquals(QueuePhase.CONFLICT,state.phase(first))
+        assertFalse(conflict.originalRemoved)
+        assertEquals(0,BatchProgress.from(state).saved)
+    }
+
     @Test fun rejectedOrFailedAreNeverMarkedSaved() {
         mapOf(LocalAudioConverter.State.SAME_FORMAT to QueuePhase.SKIPPED,
               LocalAudioConverter.State.UNSUPPORTED to QueuePhase.UNSUPPORTED,

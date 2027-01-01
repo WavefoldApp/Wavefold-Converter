@@ -4,4 +4,14 @@
     <string name="duplicate_review_original">راجع النسخة الموجودة قبل حذف الأصل. تشابه الصوت لا يضمن تطابق الجودة أو البيانات الوصفية.</string>
     <string name="duplicate_keep_original">احتفظ بالأصل، خصوصًا إذا كان بلا فقدان. لم تُحذف أي ملفات.</string>
     <string name="duplicate_remove_queue">إزالة من قائمة الانتظار</string>
+    <string name="duplicate_name_conflict">اسم الملف مستخدم في الوجهة</string>
+    <string name="duplicate_cleanup">حذف ملفات FLAC المحولة سابقًا</string>
+    <string name="duplicate_cleanup_warning">فقط نسخ MP3 المؤكدة. ستُحذف ملفات FLAC الأصلية نهائيًا؛ جودة MP3 أقل.</string>
+    <string name="duplicate_original_removed">تم حذف FLAC الأصلي</string>
+    <string name="duplicate_original_retained">تم الاحتفاظ بالأصل: التحقق أو الإذن غير متاح</string>
+    <string name="queue_pause">إيقاف مؤقت</string>
+    <string name="queue_resume">استئناف</string>
+    <string name="queue_paused">متوقف مؤقتًا</string>
+    <string name="queue_pausing">جارٍ الإيقاف المؤقت…</string>
+    <string name="queue_pause_hint">يكتمل المسار الحالي قبل الإيقاف المؤقت.</string>
 </resources>

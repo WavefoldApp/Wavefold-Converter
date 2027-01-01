@@ -44,7 +44,7 @@ class AudioFingerprintTest {
             assertFalse(AudioFingerprint.matches(a,b))
             assertFalse(AudioFingerprint.matches(c,d))
             assertTrue(AudioFingerprint.durationCandidate(10_000_000,10_100_000))
-            assertFalse(AudioFingerprint.durationCandidate(10_000_000,10_400_000))
+            assertFalse(AudioFingerprint.durationCandidate(10_000_000,12_100_000))
         } finally { listOf(a,b,c,d).forEach { it.file.delete() } }
     }
     @Test fun rejectsStereoWithDifferentRightChannel() {

@@ -13,13 +13,14 @@ import kotlin.math.sqrt
 internal object AudioFingerprint {
     const val RATE = 4000
     const val MAX_SECONDS = 1200
+    const val DURATION_TOLERANCE_US = 2_000_000L
     private const val MAX_LAG = RATE / 4
     private const val BLOCK = RATE
     data class Signature(val file: File, val channels: Int, val frames: Long)
     private data class Score(val correlation: Double, val gain: Double, val energy: Double)
 
     fun durationCandidate(a: Long, b: Long): Boolean =
-        a > 0 && b > 0 && abs(a - b) <= 300_000L
+        a > 0 && b > 0 && abs(a - b) <= DURATION_TOLERANCE_US
 
     private fun score(a: ShortArray, b: ShortArray, offset: Int, count: Int, stride: Int = 1, channel: Int = 0): Score {
         var xy = 0.0; var xx = 0.0; var yy = 0.0
@@ -53,24 +54,33 @@ internal object AudioFingerprint {
                 // Find an audible anchor well inside the track. Search in both directions for
                 // encoder delay/padding, with a deliberately small, fixed bound.
                 val overlap = minOf(a.frames,b.frames)
-                var bestLag: Int? = null
+                val anchorScores = DoubleArray(MAX_LAG*2+1)
+                val anchorHits = IntArray(anchorScores.size)
                 for (fraction in listOf(0.2,0.5,0.8)) {
                     checkCancelled()
                     val start = (overlap*fraction).toLong().coerceIn(MAX_LAG.toLong(), overlap-MAX_LAG-BLOCK)
                     val x = read(ar,start,BLOCK,channels)
                     val y = read(br,start-MAX_LAG,BLOCK+2*MAX_LAG,channels)
-                    var best = 0.0
-                    var lag = 0
                     for (candidate in -MAX_LAG..MAX_LAG) {
                         if (candidate % 64 == 0) checkCancelled()
-                        val value = score(x,y,(candidate+MAX_LAG)*channels,x.size,channels*4)
-                        if (value.energy > 10000 && value.gain in 0.85..1.15 && value.correlation > best) {
-                            best = value.correlation; lag = candidate
+                        // Agreement in several separated windows avoids a false peak in a
+                        // rhythmic or periodic intro. Prefer at least one audible channel.
+                        var best = 0.0
+                        for (channel in 0 until channels) {
+                            val value = score(x,y,(candidate+MAX_LAG)*channels,x.size,channels*4,channel)
+                            if (value.energy > 10000 && value.gain in 0.85..1.15)
+                                best = maxOf(best,value.correlation)
+                        }
+                        if (best > 0.975) {
+                            val idx = candidate+MAX_LAG
+                            anchorScores[idx] += best
+                            anchorHits[idx]++
                         }
                     }
-                    if (best > 0.985) { bestLag = lag; break }
                 }
-                val lag = bestLag ?: return false
+                val best = anchorScores.indices.maxByOrNull { anchorScores[it] } ?: return false
+                if (anchorHits[best] < 2) return false
+                val lag = best-MAX_LAG
                 val from = maxOf(0L,-lag.toLong())
                 val end = minOf(a.frames,b.frames-lag)
                 // Unmatched audio may only be tiny codec edge padding.
