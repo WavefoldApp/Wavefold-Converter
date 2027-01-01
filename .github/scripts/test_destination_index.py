@@ -38,6 +38,37 @@ class DestinationIndexTest(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT status,duration FROM files").fetchone(),(0,0))
         conn.close()
 
+    def test_unchanged_generation_touch_only_reuses_exact_stable_rows(self):
+        db=sqlite3.connect(":memory:")
+        db.executescript(SCHEMA)
+        db.execute(query("INSERT_DOCUMENT"),("d","a","Artist/song.mp3","song",1000,123,1))
+        db.execute("UPDATE files SET status=1,channels=2,duration=10000000")
+        touch=query("TOUCH_UNCHANGED")
+        self.assertEqual(db.execute(touch,(2,"d","a","Artist/song.mp3",1000,123)).rowcount,1)
+        self.assertEqual(db.execute("SELECT status,channels,duration,generation FROM files").fetchone(),(1,2,10000000,2))
+        for parent,path,size,mtime in (("b","Artist/song.mp3",1000,123),("a","Artist/new.mp3",1000,123),("a","Artist/song.mp3",1001,123),("a","Artist/song.mp3",1000,124),("a","Artist/song.mp3",1000,0)):
+            self.assertEqual(db.execute(touch,(3,"d",parent,path,size,mtime)).rowcount,0)
+        db.execute("UPDATE files SET status=2")
+        self.assertEqual(db.execute(touch,(3,"d","a","Artist/song.mp3",1000,123)).rowcount,0)
+        db.execute(query("PRUNE_STALE_BEFORE"),(3,))
+        db.execute(query("PRUNE_STALE_AFTER"),(3,))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM files").fetchone(),(0,))
+        db.close()
+
+    def test_verified_content_receipt_is_versioned_scoped_and_bounded(self):
+        db=sqlite3.connect(":memory:")
+        db.executescript(SCHEMA)
+        db.execute("INSERT INTO verified_content VALUES('key','target',1,?, ?,1)",("a"*64,"b"*64))
+        self.assertEqual(db.execute(query("PROOF_LOOKUP"),("key","target",1)).fetchone(),("a"*64,"b"*64))
+        self.assertEqual(db.execute(query("PROOF_SOURCE_LOOKUP"),("key",1)).fetchall(),[("a"*64,"b"*64)])
+        for args in (("key","other",1),("other","target",1),("key","target",2)):
+            self.assertIsNone(db.execute(query("PROOF_LOOKUP"),args).fetchone())
+        db.executemany("INSERT INTO verified_content VALUES(?,?,1,?,?,?)",((f"src{i}",f"dst{i}","a"*64,"b"*64,i+2) for i in range(26000)))
+        db.execute(query("PRUNE_PROOFS"))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM verified_content").fetchone(),(25000,))
+        self.assertIsNone(db.execute(query("PROOF_LOOKUP"),("key","target",1)).fetchone())
+        db.close()
+
     def test_directory_frontier_is_disk_backed_ranked_and_resumable(self):
         with tempfile.TemporaryDirectory() as folder:
             path=pathlib.Path(folder)/"catalog.db"
@@ -150,6 +181,30 @@ class DestinationIndexTest(unittest.TestCase):
             title=db.execute("SELECT rid,doc_id FROM files WHERE title=? AND rid>? ORDER BY rid LIMIT 128",("song 999999",0)).fetchall()
             self.assertEqual(len(title),1)
             self.assertIn("999999.mp3",title[0][1])
+            # Real indexed title query used by the quick phase over a 5000-track queue.
+            started=time.perf_counter()
+            hits=0
+            for i in range(0,n,200):
+                hits+=len(db.execute("SELECT rid,doc_id FROM files WHERE title=? AND rid>? ORDER BY rid LIMIT 128",(f"song {i}",0)).fetchall())
+            self.assertEqual(hits,5000)
+            print(f"1M catalog: 5000 queue title lookups {(time.perf_counter()-started)*1000:.1f} ms (SQLite only)",flush=True)
+            # Compare the actual old update statement to the short unchanged-row path,
+            # on identical rows within the full on-disk million-track database.
+            old_update=re.search(r'const val UPDATE_DOCUMENT="""(.*?)"""',CODE,re.S).group(1)
+            ids=list(range(0,n,100))
+            def original_params(g):
+                for i in ids:
+                    parent=f"Artist{i//20}/Album";path=f"{parent}/{i}.mp3"
+                    yield (100000,456,parent,path,f"song {i}",100000,456,g,f"primary:{path}")
+            def touch_params(g):
+                for i in ids:
+                    parent=f"Artist{i//20}/Album";path=f"{parent}/{i}.mp3"
+                    yield (g,f"primary:{path}",parent,path,100000,456)
+            start=time.perf_counter();db.executemany(old_update,original_params(3));db.commit();old_elapsed=time.perf_counter()-start
+            start=time.perf_counter();changed=db.executemany(query("TOUCH_UNCHANGED"),touch_params(2)).rowcount;db.commit();new_elapsed=time.perf_counter()-start
+            self.assertEqual(changed,len(ids))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM files WHERE generation=3").fetchone(),(0,))
+            print(f"1M catalog, 10000 unchanged refreshes: {old_elapsed*1000:.1f} ms old vs {new_elapsed*1000:.1f} ms new",flush=True)
             # A receipt can find a moved destination by its reliable size/time
             # as a positive-only hint, without reading the million-track catalog.
             db.execute("UPDATE files SET size=111111,modified=999999 WHERE rid=500001")

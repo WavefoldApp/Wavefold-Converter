@@ -49,3 +49,12 @@ CREATE TABLE IF NOT EXISTS prefix_rejections (
     version INTEGER NOT NULL, touched INTEGER NOT NULL, PRIMARY KEY(source_hash,doc_id)
 );
 CREATE INDEX IF NOT EXISTS prefix_rejections_touched ON prefix_rejections(touched DESC,source_hash,doc_id);
+
+-- Fully verified decoded equivalence receipts. A live match must rehash both
+-- complete compressed files; stamps by themselves do not authorize removal.
+CREATE TABLE IF NOT EXISTS verified_content (
+    source_key TEXT NOT NULL, dest_id TEXT NOT NULL, version INTEGER NOT NULL,
+    source_hash TEXT NOT NULL, dest_hash TEXT NOT NULL, touched INTEGER NOT NULL,
+    PRIMARY KEY(source_key,dest_id)
+);
+CREATE INDEX IF NOT EXISTS verified_content_touched ON verified_content(touched DESC,source_key,dest_id);

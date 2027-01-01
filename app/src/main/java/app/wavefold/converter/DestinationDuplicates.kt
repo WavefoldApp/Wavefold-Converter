@@ -37,10 +37,15 @@ internal class DestinationDuplicates(
     private var rejectionHits=0L
     private var prefixDecodes=0L
     private var fullDecodes=0L
-    fun timingSummary()="scanned_files=$scannedFiles scanned_folders=$scannedFolders prefix_cache_hits=$prefixHits rejection_hits=$rejectionHits prefix_decodes=$prefixDecodes full_decodes=$fullDecodes"
+    private var proofHits=0L
+    fun timingSummary()="scanned_files=$scannedFiles scanned_folders=$scannedFolders prefix_cache_hits=$prefixHits rejection_hits=$rejectionHits prefix_decodes=$prefixDecodes full_decodes=$fullDecodes proof_hits=$proofHits"
     private var closed=false
     private data class CachedPrefix(val stamp:LocalDocuments.Stamp,val prefix:AudioFingerprint.Prefix)
     private val prefixes=ValidationCache<String,CachedPrefix>(8*1024*1024){it.prefix.bytes+128}
+    private data class ComparedPair(val source:String,val destination:String)
+    private data class ComparedStamps(val source:LocalDocuments.Stamp,val destination:LocalDocuments.Stamp)
+    // Share definite acoustic rejections between the quick and exhaustive queue passes.
+    private val rejectedPairs=ValidationCache<ComparedPair,ComparedStamps>(8192){1}
 
 
     /** Only three independent header reads at once; all SQL work is confined to the caller.
@@ -133,13 +138,28 @@ internal class DestinationDuplicates(
     }
 
     suspend fun find(source:Uri,info:LocalAudioFingerprint.Info,hints:DestinationSearchHints,
-                     onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false, sourceKey:String?=null):Match? {
+                     onChecked:suspend(Int)->Unit={}, newOnly:Boolean=false, sourceKey:String?=null, fastOnly:Boolean=false):Match? {
         val ctx=coroutineContext
         // At most 8192 exact IDs in RAM; evicted rows may be rechecked, never silently skipped.
         val compared=ValidationCache<Long,Unit>(8192){1}
         val sourcePcm=File(dir,"source.fingerprint")
         val destPcm=File(dir,"destination.fingerprint")
         var decoded:AudioFingerprint.Signature?=null
+        // Only a live complete SHA-256 pair can reuse a previous decoded match.
+        // A moved/retagged or replaced file simply falls back to normal verification.
+        val proofEnabled=sourceKey!=null && info.format!=target
+        val sourceStamp=if(proofEnabled)LocalDocuments.stamp(context,source) else null
+        var sourceHashAttempted=false
+        var sourceContentHash:String?=null
+        var decodedContentHash:String?=null
+        val knownProofs by lazy { if(proofEnabled)catalog.previousProofs(requireNotNull(sourceKey))else emptyList() }
+        suspend fun sourceHash():String? {
+            if(!sourceHashAttempted){
+                sourceHashAttempted=true
+                sourceContentHash=LocalDocuments.verifiedHash(context,source,sourceStamp)
+            }
+            return sourceContentHash
+        }
         var sourcePrefix:AudioFingerprint.PreparedPrefix?=null
         var prefixAttempted=false
         var sourcePrefixKey:String?=null
@@ -192,8 +212,7 @@ internal class DestinationDuplicates(
         fun remember(match:Match):Match {
             // Optional prioritization only. A failed hint write cannot change a verified match.
             if(!match.sameDocument)runCatching {
-                catalog.remember(source,match.uri)
-                sourceKey?.let { catalog.rememberReceipt(it,match.uri,match.stamp?:LocalDocuments.stamp(context,match.uri)) }
+                catalog.rememberMatch(source,match.uri,sourceKey,match.stamp?:LocalDocuments.stamp(context,match.uri))
             }
             return match
         }
@@ -208,7 +227,42 @@ internal class DestinationDuplicates(
                     !AudioFingerprint.durationCandidate(info.durationUs,header.durationUs,2_500_000L)))return null
             if(current && compared[row.rid]!=null)return null
             if(info.format==target && sameDocument(source,candidate.uri))return Match(candidate.path,true,candidate.uri)
+            // A stale header is only a rejection hint if its live document stamp
+            // still matches; otherwise fall through and inspect the real stream.
+            if(preferName && header!=null && candidate.stamp!=null &&
+                (header.channels!=info.channels || !AudioFingerprint.durationCandidate(info.durationUs,header.durationUs,2_500_000L)) &&
+                LocalDocuments.stamp(context,candidate.uri)==candidate.stamp)return null
             report(1)
+            val id=DocumentsContract.getDocumentId(candidate.uri)
+            val pair=ComparedPair(source.toString(),id)
+            rejectedPairs[pair]?.let{rejected->
+                if(LocalDocuments.stamp(context,source)==rejected.source &&
+                    LocalDocuments.stamp(context,candidate.uri)==rejected.destination){
+                    if(current)compared.put(row.rid,Unit)
+                    return null
+                }
+                rejectedPairs.remove(pair)
+            }
+            // Try known proofs before opening either decoder. Both files are read end-to-end
+            // and validated by current stable stamps. Missing/changed proofs are only misses.
+            val oldProofs=if(proofEnabled && preferName){
+                val direct=catalog.verifiedContent(requireNotNull(sourceKey),id)
+                if(direct!=null)listOf(direct) else knownProofs
+            }else emptyList()
+            var destinationStamp:LocalDocuments.Stamp?=null
+            var destinationHash:String?=null
+            if(oldProofs.isNotEmpty() && sourceStamp!=null){
+                destinationStamp=LocalDocuments.stamp(context,candidate.uri)
+                val input=sourceHash()
+                if(oldProofs.any{it.source==input} && destinationStamp!=null){
+                    destinationHash=LocalDocuments.verifiedHash(context,candidate.uri,destinationStamp)
+                    if(oldProofs.any{VerifiedContent.matches(it,input,destinationHash)} &&
+                        LocalDocuments.stamp(context,source)==sourceStamp && LocalDocuments.stamp(context,candidate.uri)==destinationStamp){
+                        proofHits++
+                        return remember(Match(candidate.path,false,candidate.uri,destinationStamp))
+                    }
+                }
+            }
             // A broad duration candidate is usually unrelated. Decode only the first
             // 2.25s (reused across queue checks) and defer the long source decode.
             // Named paths keep their single-decoder fast route.
@@ -248,14 +302,32 @@ internal class DestinationDuplicates(
                 if(hash!=null && otherHash!=null && hash.contentEquals(otherHash))
                     return remember(Match(candidate.path,false,candidate.uri))
             }
-            if(!decodeAttempted){fullDecodes++;decoded=LocalAudioFingerprint.decode(context,source,sourcePcm);decodeAttempted=true}
+            // Establish the exact compressed bytes before decoding. Only fully verified
+            // audio plus an unchanged full digest after decoding can create a proof.
+            if(!decodeAttempted){
+                // Broad duration candidates must not incur extra whole-file hashing.
+                decodedContentHash=if(proofEnabled && preferName)sourceHash()else null
+                fullDecodes++;decoded=LocalAudioFingerprint.decode(context,source,sourcePcm);decodeAttempted=true
+            }
             val input=decoded?:return null
             val before=LocalDocuments.stamp(context,candidate.uri)
+            val priorHash=if(proofEnabled && preferName && before!=null){
+                if(before==destinationStamp && destinationHash!=null)destinationHash
+                else LocalDocuments.verifiedHash(context,candidate.uri,before)
+            }else null
             fullDecodes++
             val other=LocalAudioFingerprint.decode(context,candidate.uri,destPcm,comparePrefix=input)?:return null
             try {
-                if(AudioFingerprint.matches(input,other){ctx.ensureActive()})
+                if(AudioFingerprint.matches(input,other){ctx.ensureActive()}) {
+                    if(proofEnabled && decodedContentHash!=null && priorHash!=null &&
+                        LocalDocuments.verifiedHash(context,source,sourceStamp)==decodedContentHash &&
+                        LocalDocuments.verifiedHash(context,candidate.uri,before)==priorHash) {
+                        catalog.rememberVerifiedContent(requireNotNull(sourceKey),id,VerifiedContent.Proof(requireNotNull(decodedContentHash),priorHash))
+                    }
                     return remember(Match(candidate.path,false,candidate.uri,before?.takeIf{LocalDocuments.stamp(context,candidate.uri)==it}))
+                }
+                if(sourceStamp!=null && before!=null && LocalDocuments.stamp(context,source)==sourceStamp &&
+                    LocalDocuments.stamp(context,candidate.uri)==before)rejectedPairs.put(pair,ComparedStamps(sourceStamp,before))
             } finally {destPcm.delete()}
             return null
         }
@@ -324,6 +396,16 @@ internal class DestinationDuplicates(
             // Warm exact title lookup before touching the directory tree.
             named()?.let{return it}
             if(!inventoryComplete && !preferOrganized)directFiles(destination.root)?.let{return it}
+            if(fastOnly){
+                // Across the entire input queue, use index/known paths first. Never
+                // let an inconclusive lookup trigger a recursive scan in this pass.
+                if(!inventoryComplete)for(folder in destination.directFolders(hints)){
+                    ctx.ensureActive()
+                    directFiles(catalog.folder(folder))?.let{return it}
+                }
+                if(!inventoryComplete && preferOrganized)directFiles(destination.root)?.let{return it}
+                return null
+            }
             // Resolve the expected artist/album directly on path-backed SAF before walking
             // the entire root. Direct misses never suppress the renamed-file fallback.
             if(!inventoryComplete)for(direct in destination.directFolders(hints)){
@@ -415,8 +497,7 @@ internal class DestinationDuplicates(
             catalog.added(LibraryOutput.Existing(uri,path,stamp),info,DocumentsContract.getDocumentId(parent))
             // Receipts are positive lookup hints on future batches only, even after a rename.
             runCatching {
-                catalog.remember(source,uri)
-                sourceKey?.let{catalog.rememberReceipt(it,uri,stamp)}
+                catalog.rememberMatch(source,uri,sourceKey,stamp)
             }
         }
         catch(_:Exception){healthy=false}

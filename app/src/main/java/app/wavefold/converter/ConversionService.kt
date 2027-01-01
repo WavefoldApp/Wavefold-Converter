@@ -105,7 +105,10 @@ class ConversionService : Service() {
                         ConversionSession.update {
                             BatchProgress.retire(it.copy(results = it.results + (r.song.localUri to r)),r.song)
                         }
-                        refreshNotice(true)
+                        refreshNotice(force=!ConversionSession.state.value.validating)
+                    } },
+                    onDeferred = { track -> withContext(Dispatchers.Main.immediate) {
+                        ConversionSession.update { BatchProgress.retire(it,track) }
                     } },
                     onValidated = { index, track -> withContext(Dispatchers.Main.immediate) {
                         ConversionSession.update { BatchProgress.retire(it.copy(validated = index + 1),track) }
@@ -201,7 +204,9 @@ class ConversionService : Service() {
         val frame = NoticeFrame.from(snapshot, progressCache)
         if (frame == lastFrame && !force) return
         val now = SystemClock.elapsedRealtime()
-        val boundary = frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri
+        // A queue of already-converted files can complete hundreds of checks rapidly.
+        // Coalesce their notification IPC; terminal conversion/paused updates stay immediate.
+        val boundary = !frame.validating && (frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri)
         val remaining = NOTICE_INTERVAL - (now - lastNotice)
         if (force || boundary || remaining <= 0L) {
             pendingNotice?.cancel()

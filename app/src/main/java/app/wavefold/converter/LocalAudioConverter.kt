@@ -56,6 +56,7 @@ internal object LocalAudioConverter {
         shouldProcess: (Track) -> Boolean = { true },
         cleanupVerifiedFlac: Boolean = false,
         beforeTrack: suspend () -> Unit = {},
+        onDeferred: suspend (Track) -> Unit = {},
         onValidated: suspend (Int, Track) -> Unit = { _, _ -> },
         onValidationFinished: suspend () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
@@ -137,13 +138,13 @@ internal object LocalAudioConverter {
             }
             fun input(p:Prepared)=AdaptiveConversionPolicy.Input(p.audio.durationUs,p.audio.channels,p.audio.sampleRate,
                 p.size,p.stamp!=null,p.sourceKey)
-            runBatchPhases(tracks,
-                validate = { index, song ->
+            runPrioritizedBatchPhases(tracks,
+                precheck = { index, song ->
                     if (!claim(index, song)) null else {
                         val validation = attempt<Validation>(song, { Validation.Finished(it) }) {
                             timing.measure(BatchTiming.Stage.VALIDATION) {
                                 validateOne(context, song, target, duplicates, organizeLibrary, cleanupVerifiedFlac,
-                                    onChecked = { count -> report(index, song, count = count) })
+                                    onChecked = { count -> report(index, song, count = count) },fastOnly=true)
                             }
                         }
                         when (validation) {
@@ -152,7 +153,24 @@ internal object LocalAudioConverter {
                         }
                     }
                 },
-                convert = { _,_,_ -> error("Batch conversion callback required") },
+                validate = { index,song,prepared ->
+                    if(!claim(index,song))null else {
+                        val validation=attempt<Validation>(song,{Validation.Finished(it)}) {
+                            timing.measure(BatchTiming.Stage.VALIDATION) {
+                                if(prepared.stamp!=null && LocalDocuments.stamp(context,prepared.uri)==prepared.stamp)
+                                    validatePrepared(context,song,target,duplicates,cleanupVerifiedFlac,prepared,
+                                        onChecked={count->report(index,song,count=count)})
+                                else validateOne(context,song,target,duplicates,organizeLibrary,cleanupVerifiedFlac,
+                                    onChecked={count->report(index,song,count=count)})
+                            }
+                        }
+                        when(validation){
+                            is Validation.Ready->validation.prepared
+                            is Validation.Finished->{publish(index,validation.result);null}
+                        }
+                    }
+                },
+                onDeferred=onDeferred,
                 onValidated = onValidated, onValidationFinished = onValidationFinished,
                 convertBatch = { pending ->
                     suspend fun stages(items:List<Pair<Int,Prepared>>) {
@@ -238,6 +256,7 @@ internal object LocalAudioConverter {
         context: Context, song: Track, target: AudioConversionPolicy.Format,
         duplicates: DestinationDuplicates, organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean,
         onChecked: suspend (Int) -> Unit,
+        fastOnly:Boolean=false,
     ): Validation {
         fun finished(state: State, reason: String? = null) = Validation.Finished(Result(song, state, reason = reason))
         val uri = Uri.parse(song.localUri)
@@ -249,24 +268,31 @@ internal object LocalAudioConverter {
         if (audio.format == target && !organizeLibrary) return finished(State.SAME_FORMAT)
         if (audio.format != target && target == AudioConversionPolicy.Format.MP3 && audio.channels !in 1..2)
             return finished(State.UNSUPPORTED, "MP3 supports mono and stereo only")
-        val prepared = Prepared(uri, name, info?.size ?: 0L, audio, searchHints(context, uri, song, name), before, LocalAudioFingerprint.identity(context,uri))
-        val duplicate = try { checkExisting(context, song, prepared, target, duplicates, cleanupVerifiedFlac, onChecked = onChecked) }
-        finally { prepared.hints.clearScores() }
-        if (duplicate != null) return Validation.Finished(duplicate)
-        return Validation.Ready(prepared.copy(stamp = before?.takeIf { LocalDocuments.stamp(context, uri) == it }))
+        val prepared = Prepared(uri, name, info?.size ?: 0L, audio, searchHints(context, uri, song, name,before), before, LocalAudioFingerprint.identity(context,uri))
+        return validatePrepared(context,song,target,duplicates,cleanupVerifiedFlac,prepared,onChecked,fastOnly)
+    }
+
+    private suspend fun validatePrepared(context:Context,song:Track,target:AudioConversionPolicy.Format,
+        duplicates:DestinationDuplicates,cleanupVerifiedFlac:Boolean,prepared:Prepared,
+        onChecked:suspend(Int)->Unit,fastOnly:Boolean=false):Validation {
+        val duplicate=try {checkExisting(context,song,prepared,target,duplicates,cleanupVerifiedFlac,onChecked=onChecked,fastOnly=fastOnly)}
+        finally {prepared.hints.clearScores()}
+        if(duplicate!=null)return Validation.Finished(duplicate)
+        return Validation.Ready(prepared.copy(stamp=prepared.stamp?.takeIf{LocalDocuments.stamp(context,prepared.uri)==it}))
     }
 
     private suspend fun checkExisting(
         context: Context, song: Track, prepared: Prepared, target: AudioConversionPolicy.Format,
         duplicates: DestinationDuplicates, cleanupVerifiedFlac: Boolean, newOnly: Boolean = false,
         onChecked: suspend (Int) -> Unit,
+        fastOnly:Boolean=false,
     ): Result? {
         val audio=prepared.audio
         val uri=prepared.uri
         val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
         val sourceStamp = if (clean) prepared.stamp else null
         val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs),
-            prepared.hints, onChecked, newOnly, prepared.sourceKey) ?: return null
+            prepared.hints, onChecked, newOnly, prepared.sourceKey,fastOnly) ?: return null
         coroutineContext.ensureActive()
         val removed = clean && !duplicate.sameDocument &&
             LocalDocuments.deleteVerifiedFlac(context,uri,sourceStamp,duplicate.uri,duplicate.stamp)
@@ -523,7 +549,12 @@ internal object LocalAudioConverter {
         return copied
     }
 
-    private fun searchHints(context: Context, uri: Uri, song: Track, filename: String): DestinationSearchHints {
+    private fun searchHints(context: Context, uri: Uri, song: Track, filename: String,stamp:LocalDocuments.Stamp?): DestinationSearchHints {
+        val imported=song.hints
+        if(stamp!=null && imported!=null && imported.stamp==stamp){
+            return DestinationSearchHints(listOf(song.artist,imported.albumArtist),imported.album,
+                listOf(filename,numberedTitle(imported.track,song.title),song.title))
+        }
         // Read tags without extracting the cover or opening/staging the entire source.
         val reader = MediaMetadataRetriever()
         var artist: String? = null
@@ -541,10 +572,11 @@ internal object LocalAudioConverter {
         } catch (_: Exception) {
             // Missing/broken tags only reduce prioritization, never duplicate coverage.
         } finally { reader.release() }
-        val numbered=track?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf{it>0}?.let{
-            it.toString().padStart(2,'0')+". "+(title ?: song.title)
-        }
+        val numbered=numberedTitle(track,title?:song.title)
         return DestinationSearchHints(listOf(artist, albumArtist, song.artist), album, listOf(filename,numbered,title,song.title))
+    }
+    private fun numberedTitle(track:String?,title:String):String? = track?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf{it>0}?.let{
+        it.toString().padStart(2,'0')+". "+title
     }
 
     private fun inspect(context: Context, uri: Uri): Audio? {

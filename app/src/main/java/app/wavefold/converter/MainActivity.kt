@@ -173,8 +173,8 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     var askCleanup by rememberSaveable { mutableStateOf(false) }
     val destinations by vm.destinations.collectAsState()
     val selected = destinations[organize]
-    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty()) {
-        if (s.tracks.isNotEmpty() && !s.running) vm.prepareDestination(organize)
+    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty(), s.running) {
+        if (!s.running) vm.prepareDestination(organize)
     }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
     val folder = rememberLauncherForActivityResult(LocalFolderPicker()) { uri ->

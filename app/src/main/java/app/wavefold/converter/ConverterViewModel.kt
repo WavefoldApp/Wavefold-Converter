@@ -157,17 +157,23 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
                         }
                         if(!ensureGrant(Intent.FLAG_GRANT_READ_URI_PERMISSION))return null
                         ensureGrant(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                        val fileName=LocalDocuments.sourceInfo(app,uri)?.name?.substringBeforeLast('.')
+                        val sourceInfo=LocalDocuments.sourceInfo(app,uri)
+                        val fileName=sourceInfo?.name?.substringBeforeLast('.')
                             ?.takeIf{it.isNotBlank()}?:app.getString(R.string.untitled)
                         val metadata=MediaMetadataRetriever()
                         return try {
                             metadata.setDataSource(app,uri)
                             val title=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                                 ?.trim()?.takeIf(String::isNotEmpty)?:fileName
+                            val albumArtist=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf(String::isNotEmpty)
                             val artist=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                                ?.trim()?.takeIf(String::isNotEmpty)
-                                ?:metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf(String::isNotEmpty)
-                            Track(title,uri.toString(),artist)
+                                ?.trim()?.takeIf(String::isNotEmpty) ?:albumArtist
+                            val hints=sourceInfo?.stamp?.let { stamp ->
+                                ImportedTrackHints(albumArtist,metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),stamp)
+                                    .takeIf{LocalDocuments.stamp(app,uri)==stamp}
+                            }
+                            Track(title,uri.toString(),artist,hints)
                         } catch(_:OutOfMemoryError){Track(fileName,uri.toString())}
                         catch(_:Exception){Track(fileName,uri.toString())}
                         finally {runCatching{metadata.release()}}

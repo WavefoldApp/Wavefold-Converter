@@ -5,6 +5,7 @@ import android.content.Context
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import kotlinx.coroutines.ensureActive
 
 internal object LocalDocuments {
     private val localAuthorities = setOf(
@@ -55,6 +56,19 @@ internal object LocalDocuments {
             else Stamp(it.getLong(0),it.getLong(1)).takeIf { stamp -> stamp.size > 0 && stamp.modified > 0 }
         }
     }.getOrNull()
+
+    /** Hash every byte of a stable authorized file; no decode or temporary file. */
+    suspend fun verifiedHash(context:Context,uri:Uri,expected:Stamp?):String? {
+        if(expected==null || stamp(context,uri)!=expected)return null
+        val ctx=kotlin.coroutines.coroutineContext
+        return try {
+            val hash=context.contentResolver.openInputStream(uri)?.use {
+                VerifiedContent.hash(it,expected.size) { ctx.ensureActive() }
+            }
+            hash?.takeIf { stamp(context,uri)==expected }
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){null}
+    }
 
     fun deleteVerifiedFlac(context: Context,source: Uri,sourceStamp: Stamp?,copy: Uri,copyStamp: Stamp?): Boolean {
         // Source must be explicitly selected and writable, not merely somewhere in a granted tree.

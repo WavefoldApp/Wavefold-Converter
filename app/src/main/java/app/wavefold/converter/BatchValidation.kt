@@ -7,37 +7,38 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 
-/**
- * The destination is validated once for the complete queue before encoding.
- * Only undecided inputs are retained for the conversion phase; completed or
- * removed items never enter the encoder. Callbacks claim/check live membership.
- */
-internal suspend fun <T, P : Any> runBatchPhases(
-    tracks: List<T>,
-    validate: suspend (Int, T) -> P?,
-    convert: suspend (Int, T, P) -> Unit,
-    onValidated: suspend (Int, T) -> Unit = { _, _ -> },
-    onValidationFinished: suspend () -> Unit = {},
-    convertBatch: (suspend (List<Pair<Int, P>>) -> Unit)? = null,
+/** Check all fast, indexed routes before any miss triggers an exhaustive SAF walk.
+ * An unresolved precheck is NOT an absence verdict. Keep queue order for the second
+ * pass and release the claimed row while it is deferred. No encoder can start until
+ * all deferred rows are fully validated. */
+internal suspend fun <T,P:Any> runPrioritizedBatchPhases(
+    tracks:List<T>,
+    precheck:suspend(Int,T)->P?,
+    validate:suspend(Int,T,P)->P?,
+    onDeferred:suspend(T)->Unit={},
+    onValidated:suspend(Int,T)->Unit={_,_->},
+    onValidationFinished:suspend()->Unit={},
+    convertBatch:suspend(List<Pair<Int,P>>)->Unit,
 ) {
-    data class Pending<P>(val index: Int, val prepared: P)
-    val pending = ArrayList<Pending<P>>()
-    for ((index, track) in tracks.withIndex()) {
+    val deferred=ArrayList<Pair<Int,P>>()
+    var validated=0
+    for((index,track) in tracks.withIndex()) {
         coroutineContext.ensureActive()
-        validate(index, track)?.let { pending.add(Pending(index, it)) }
-        onValidated(index, track)
+        val entry=precheck(index,track)
+        if(entry==null)onValidated(validated++,track)
+        else { deferred.add(index to entry);onDeferred(track) }
     }
+    val pending=ArrayList<Pair<Int,P>>()
+    for((index,entry) in deferred) {
+        coroutineContext.ensureActive()
+        val track=tracks[index]
+        validate(index,track,entry)?.let{pending.add(index to it)}
+        onValidated(validated++,track)
+    }
+    coroutineContext.ensureActive()
     onValidationFinished()
-    if (convertBatch != null) {
-        convertBatch(pending.map { it.index to it.prepared })
-        return
-    }
-    for ((index, prepared) in pending) {
-        coroutineContext.ensureActive()
-        convert(index, tracks[index], prepared)
-    }
+    convertBatch(pending)
 }
-
 
 // Staging jobs are private and independent; return results in queue order even if
 // the second encoder finishes first. An uncaught failure cancels the sibling.
