@@ -149,6 +149,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     var askCleanup by rememberSaveable { mutableStateOf(false) }
     val destinations by vm.destinations.collectAsState()
     val selected = destinations[organize]
+    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty()) {
+        if (s.tracks.isNotEmpty() && !s.running) vm.prepareDestination(organize)
+    }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
     val folder = rememberLauncherForActivityResult(LocalFolderPicker()) { uri ->
         if (uri != null) vm.selectDestination(uri, pickedMode)
@@ -246,6 +249,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         Heading(stringResource(R.string.source_files))
                         WaveText(stringResource(R.string.wavefold_convert_track_count, s.tracks.size), secondary = true)
                         Action(stringResource(R.string.choose_audio), enabled = !s.running && !s.loading, icon = "plus") {
+                            vm.prepareDestination(organize)
                             files.launch(arrayOf("audio/mpeg","audio/mp3","audio/flac","audio/x-flac","application/octet-stream"))
                         }
                         if (s.loading) Progress(null)
@@ -289,13 +293,16 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             if (page == Page.QUEUE || s.running && page == Page.CONVERTER) {
                 item {
                     CardBlock {
-                        Heading(stringResource(when {
+                        val label = stringResource(when {
                             s.paused -> R.string.queue_paused
                             s.pauseRequested -> R.string.queue_pausing
                             s.current?.checking == true -> R.string.duplicate_checking
                             s.running -> R.string.converting
                             else -> R.string.nav_queue
-                        }))
+                        })
+                        val checked = s.current?.checkedFiles ?: 0
+                        Heading(if (s.current?.checking == true && checked > 0)
+                            label + " · " + java.text.NumberFormat.getIntegerInstance().format(checked) else label)
                         if (s.running) WaveText(stringResource(if (s.pauseRequested) R.string.queue_pause_hint else R.string.queue_background_info),
                             secondary = true, size = 14)
                         if (batch.total > 0) {
@@ -303,7 +310,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                                 WaveText(percent(batch.percent / 100f), size = 28, bold = true, modifier = Modifier.weight(1f))
                                 WaveText("${batch.processed} / ${batch.total}", secondary = true)
                             }
-                            Progress(batch.fraction, tall = true, active = s.running && !s.paused)
+                            Progress(if (s.current?.checking == true) null else batch.fraction, tall = true, active = s.running && !s.paused)
                             WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
                         } else WaveText(stringResource(R.string.queue_empty), secondary = true)
                     }
@@ -651,7 +658,7 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
                 WaveText(track.artist ?: stringResource(R.string.queue_unknown_artist), secondary = true, size = 14, maxLines = 2)
             }
         }
-        Progress(progress, active = phase == QueuePhase.CONVERTING)
+        Progress(if (phase == QueuePhase.CHECKING) null else progress, active = phase == QueuePhase.CONVERTING || phase == QueuePhase.CHECKING)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WaveText(stateLabel, Modifier.weight(1f), size = 13, color = if (phase == QueuePhase.FAILED) c.error else c.onSurfaceVariant)
             if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)

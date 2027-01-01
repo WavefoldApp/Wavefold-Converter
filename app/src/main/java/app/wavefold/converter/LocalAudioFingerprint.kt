@@ -16,6 +16,30 @@ import kotlinx.coroutines.ensureActive
 /** Decode locally through Android, with bounded temporary storage and no write access to the source. */
 internal object LocalAudioFingerprint {
     data class Info(val format: AudioConversionPolicy.Format, val channels: Int, val durationUs: Long)
+    /** Use a short positional header read where sufficient, falling back on ambiguous files. */
+    fun quickInfo(context: Context, uri: Uri): Info? {
+        val fast = runCatching {
+            // AutoCloseInputStream owns the descriptor; do not close it twice.
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching null
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                val size = descriptor.statSize
+                if (size <= 0L) return@use null
+                val channel = stream.channel
+                FastAudioHeader.read(size) { offset, count ->
+                    val buffer = ByteBuffer.allocate(count)
+                    var position = offset
+                    while (buffer.hasRemaining()) {
+                        val n = channel.read(buffer, position)
+                        if (n <= 0) break
+                        position += n
+                    }
+                    if (buffer.hasRemaining()) null else buffer.array()
+                }
+            }
+        }.getOrNull()
+        return fast?.let { Info(it.format,it.channels,it.durationUs) } ?: info(context,uri)
+    }
+
     fun info(context: Context, uri: Uri): Info? {
         val ex = MediaExtractor()
         return try {
@@ -58,7 +82,8 @@ internal object LocalAudioFingerprint {
         finally { ex.release() }
     }
 
-    suspend fun decode(context: Context, uri: Uri, output: File): AudioFingerprint.Signature? {
+    suspend fun decode(context: Context, uri: Uri, output: File,
+                       comparePrefix: AudioFingerprint.Signature? = null): AudioFingerprint.Signature? {
         val ctx = coroutineContext
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
@@ -88,6 +113,7 @@ internal object LocalAudioFingerprint {
             output.outputStream().buffered(64*1024).use { out ->
                 val pcm = ByteArray(64 * 1024)
                 var written = 0
+                var prefixChecked = comparePrefix == null
                 while (!done) {
                     ctx.ensureActive()
                     check(System.nanoTime()-lastActivity < 30_000_000_000L)
@@ -161,6 +187,16 @@ internal object LocalAudioFingerprint {
                             done = bufInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         } finally { decoder.releaseOutputBuffer(index,false) }
                         lastActivity = System.nanoTime()
+                    }
+                    if (!prefixChecked && frames >= AudioFingerprint.PREFIX_FRAMES) {
+                        // Compare exactly the PCM that the full verifier would use. Continue
+                        // the same decoder if plausible, otherwise stop after ~2.25 seconds.
+                        if (written > 0) { out.write(pcm,0,written); written = 0 }
+                        out.flush()
+                        val partial=AudioFingerprint.Signature(output,channels,frames)
+                        if (!AudioFingerprint.prefixCompatible(requireNotNull(comparePrefix),partial) { ctx.ensureActive() })
+                            return null
+                        prefixChecked = true
                     }
                 }
                 if (written > 0) out.write(pcm, 0, written)

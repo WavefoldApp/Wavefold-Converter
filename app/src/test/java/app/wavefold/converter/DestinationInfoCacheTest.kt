@@ -58,18 +58,4 @@ class DestinationInfoCacheTest {
         } finally { folder.deleteRecursively() }
     }
 
-    @Test fun exactTitleOnlyProbesOneOfThousandsAndRetainsAllOtherFiles() {
-        val pending = DestinationProbeQueue<String,String> { it }
-        val paths = (1..10_000).map { "Library/Other/Track $it.mp3" } + "Library/Artist/02. Actual Track (2).mp3"
-        pending.register(paths)
-        val hints = DestinationSearchHints(listOf("Artist"), titles = listOf("Actual Track"))
-        val priority = pending.prioritized { hints.titleScore(it) }
-        assertEquals(listOf(paths.last()), priority)
-        assertTrue(pending.claim(priority.single()))
-        pending.register(paths)
-        assertFalse(pending.claim(priority.single()))
-        val remaining = pending.remaining { hints.fileScore(it) }
-        assertEquals(10_000, remaining.size)
-        assertTrue(remaining.contains(paths.first()))
-    }
 }

@@ -26,14 +26,14 @@ class ConversionService : Service() {
 
     private data class NoticeFrame(
         val processed: Int, val total: Int, val percent: Int,
-        val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean,
+        val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean, val checkedFiles: Int,
         val pauseRequested: Boolean, val paused: Boolean,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.pauseRequested, snapshot.paused)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused)
             }
         }
     }
@@ -108,7 +108,7 @@ class ConversionService : Service() {
                         refreshNotice(true)
                     } },
                     organizeLibrary = request.organizeLibrary,
-                    shouldProcess = { track -> ConversionSession.state.value.tracks.any { it.localUri == track.localUri } },
+                    shouldProcess = { track -> QueueMembership.contains(ConversionSession.state.value.tracks,track.localUri) },
                     cleanupVerifiedFlac = request.cleanupVerifiedFlac,
                     beforeTrack = { withContext(Dispatchers.Main.immediate) {
                         awaitBatchResume(ConversionSession.state,
@@ -165,7 +165,7 @@ class ConversionService : Service() {
             else -> R.string.converting
         }
         val title = "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
-        val activeText = frame.activeTitle?.let { "$it · ${fmtPercent(frame.activePercent)}" }
+        val activeText = frame.activeTitle?.let { if (frame.checking) "$it · ${number.format(frame.checkedFiles)}" else "$it · ${fmtPercent(frame.activePercent)}" }
             ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -180,7 +180,7 @@ class ConversionService : Service() {
             .setContentText(activeText)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
-            .setProgress(100, frame.percent, false)
+            .setProgress(100, frame.percent, frame.checking)
             .addAction(Notification.Action.Builder(null,
                 getString(if (frame.pauseRequested) R.string.queue_resume else R.string.queue_pause), pause).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())

@@ -50,7 +50,7 @@ internal data class QueueSnapshot(
     // The current item is claimed by the service; all other items may be removed while running.
     fun canRemove(track: Track): Boolean = !loading &&
         (!running || current?.song?.localUri != track.localUri) &&
-        tracks.any { it.localUri == track.localUri }
+        QueueMembership.contains(tracks,track.localUri)
 
     fun fraction(track: Track): Float = when (phase(track)) {
         QueuePhase.SAVED -> 1f
@@ -67,11 +67,32 @@ internal data class BatchRequest(
     val tree: Uri, val releaseTree: Boolean, val organizeLibrary: Boolean = false, val cleanupVerifiedFlac: Boolean = false
 )
 
+/** Membership is rebuilt only when the actual queue changes, not on every progress tick. */
+internal object QueueMembership {
+    private data class Lookup(val tracks:List<Track>,val ids:Set<String>)
+    @Volatile private var lookup=Lookup(emptyList(),emptySet())
+    fun contains(tracks:List<Track>,uri:String):Boolean {
+        val current=lookup
+        if(current.tracks===tracks)return uri in current.ids
+        return synchronized(this){
+            if(lookup.tracks!==tracks)lookup=Lookup(tracks,tracks.mapTo(HashSet(tracks.size)){it.localUri})
+            uri in lookup.ids
+        }
+    }
+    fun reset(tracks:List<Track>) {
+        synchronized(this) { if(lookup.tracks!==tracks)lookup=Lookup(tracks,tracks.mapTo(HashSet(tracks.size)){it.localUri}) }
+    }
+}
+
 /** Process-owned state; service owns the batch, not an Activity or its ViewModel. Main-thread writes only. */
 internal object ConversionSession {
     private val mutable = MutableStateFlow(QueueSnapshot())
     val state = mutable.asStateFlow()
-    fun update(block: (QueueSnapshot) -> QueueSnapshot) { mutable.value = block(mutable.value) }
+    fun update(block: (QueueSnapshot) -> QueueSnapshot) {
+        val next=block(mutable.value)
+        if(next.tracks!==mutable.value.tracks)QueueMembership.reset(next.tracks)
+        mutable.value=next
+    }
     var pending: BatchRequest? = null
     var cancel: (() -> Unit)? = null
     var cancelPending: Boolean = false

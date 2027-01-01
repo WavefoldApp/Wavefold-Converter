@@ -47,6 +47,40 @@ class AudioFingerprintTest {
         try { assertTrue(AudioFingerprint.matches(a,b)) } finally { a.file.delete(); b.file.delete() }
     }
 
+    @Test fun prefixRejectsAnUnrelatedRecordingBeforeFullDecode() {
+        val other=ShortArray(signal.size) { i -> (5000*sin(i*0.8)).toInt().toShort() }
+        val a=fixture(signal); val b=fixture(other.copyOf(AudioFingerprint.PREFIX_FRAMES))
+        try { assertFalse(AudioFingerprint.prefixCompatible(a,b)) } finally { a.file.delete(); b.file.delete() }
+    }
+    @Test fun prefixNeverRejectsValidPositiveLagsOrNegativeLags() {
+        for(lag in listOf(-900,-307,-100,-1,0,1,100,307,900)){
+            val lead=maxOf(0,lag)
+            val trim=maxOf(0,-lag)
+            val shifted=ShortArray(signal.size-trim+lead){ i -> if(i<lead)0 else signal[i-lead+trim] }
+            val a=fixture(signal); val b=fixture(shifted)
+            val partial=fixture(shifted.copyOf(AudioFingerprint.PREFIX_FRAMES))
+            try {
+                assertTrue("Prefix rejected offset $lag",AudioFingerprint.prefixCompatible(a,partial))
+                assertTrue("Full match failed offset $lag",AudioFingerprint.matches(a,b))
+            } finally { a.file.delete(); b.file.delete(); partial.file.delete() }
+        }
+    }
+    @Test fun quietPrefixAllowsFurtherVerification() {
+        val a=fixture(ShortArray(signal.size))
+        val b=fixture(ShortArray(AudioFingerprint.PREFIX_FRAMES))
+        try { assertTrue(AudioFingerprint.prefixCompatible(a,b)) } finally { a.file.delete(); b.file.delete() }
+    }
+
+    @Test fun matchingIntroIsNotProofOfDuplicate() {
+        val altered=signal.copyOf()
+        for(i in 7*4000 until altered.size) altered[i]=(5000*sin(i*0.5)).toInt().toShort()
+        val a=fixture(signal); val b=fixture(altered); val partial=fixture(altered.copyOf(AudioFingerprint.PREFIX_FRAMES))
+        try {
+            assertTrue(AudioFingerprint.prefixCompatible(a,partial))
+            assertFalse(AudioFingerprint.matches(a,b))
+        } finally { a.file.delete(); b.file.delete(); partial.file.delete() }
+    }
+
     @Test fun rejectsDifferentRecordingEvenWithSameDurationAndIntro() {
         val altered = signal.copyOf()
         for(i in 7*4000 until altered.size) altered[i] = (5000*sin(i*0.5)).toInt().toShort()

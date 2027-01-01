@@ -1,0 +1,107 @@
+"""Run the actual Android catalog SQL on an on-disk million-track SQLite database."""
+import pathlib
+import re
+import sqlite3
+import tempfile
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCHEMA = (ROOT / "app/src/main/assets/destination-index.sql").read_text()
+CODE = (ROOT / "app/src/main/java/app/wavefold/converter/DestinationCatalog.kt").read_text()
+
+def query(name):
+    value = re.search(fr'const val {name}="([^"]+)"', CODE).group(1)
+    for child in ("COLUMNS","PAGE"):
+        if "$"+child in value:
+            m = re.search(fr'const val {child}=(?:"([^"]+)"|(\d+))',CODE)
+            value=value.replace("$"+child,m.group(1) or m.group(2))
+    return value
+
+class DestinationIndexTest(unittest.TestCase):
+    def test_stamp_refresh_keeps_only_reliable_unchanged_headers(self):
+        conn=sqlite3.connect(":memory:")
+        conn.executescript(SCHEMA)
+        update=re.search(r'const val UPDATE_DOCUMENT="""(.*?)"""',CODE,re.S).group(1)
+        ins=query("INSERT_DOCUMENT")
+        conn.execute(ins,("id","a","Artist/song.mp3","song",1000,123,1))
+        conn.execute("UPDATE files SET channels=2,duration=123456000,status=1 WHERE doc_id='id'")
+        conn.execute(update,(1000,123,"b","Moved/renamed.mp3","renamed",1000,123,2,"id"))
+        self.assertEqual(conn.execute("SELECT status,channels,duration,generation FROM files").fetchone(),(1,2,123456000,2))
+        conn.execute(update,(1001,123,"b","Moved/renamed.mp3","renamed",1001,123,3,"id"))
+        self.assertEqual(conn.execute("SELECT status,duration,generation FROM files").fetchone(),(0,0,3))
+        conn.execute("UPDATE files SET status=2")
+        conn.execute(update,(1001,123,"b","Moved/renamed.mp3","renamed",1001,123,4,"id"))
+        self.assertEqual(conn.execute("SELECT status FROM files").fetchone(),(0,))
+        conn.execute("UPDATE files SET status=1,duration=10")
+        conn.execute(update,(1001,0,"b","Moved/renamed.mp3","renamed",1001,0,5,"id"))
+        self.assertEqual(conn.execute("SELECT status,duration FROM files").fetchone(),(0,0))
+        conn.close()
+
+    def test_directory_frontier_is_disk_backed_ranked_and_resumable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=pathlib.Path(folder)/"catalog.db"
+            db=sqlite3.connect(path)
+            db.executescript(SCHEMA)
+            db.execute("INSERT INTO folders(doc_id,path,rank) VALUES('root','',0)")
+            db.execute("UPDATE folders SET done=1 WHERE doc_id='root'")
+            db.executemany("INSERT OR IGNORE INTO folders(doc_id,path,rank) VALUES(?,?,?)",
+                ((f"a{i}",f"Artist {i}/",0) for i in range(50000)))
+            db.execute("INSERT OR IGNORE INTO folders(doc_id,path,rank) VALUES('wanted','Artist/Album/',1000)")
+            db.execute("INSERT OR IGNORE INTO folders(doc_id,path,rank) VALUES('wanted','alias/',0)")
+            db.commit()
+            self.assertEqual(db.execute(query("NEXT_DIRECTORY")).fetchone(),("wanted","Artist/Album/"))
+            db.execute("UPDATE folders SET done=1 WHERE doc_id='wanted'")
+            db.commit();db.close()
+            db=sqlite3.connect(path)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM folders WHERE done=0").fetchone()[0],50000)
+            self.assertNotEqual(db.execute(query("NEXT_DIRECTORY")).fetchone()[0],"wanted")
+            self.assertTrue(any("folders_pending" in str(r) for r in db.execute("EXPLAIN QUERY PLAN "+query("NEXT_DIRECTORY"))))
+            db.close()
+
+    def test_one_million_tracks_bounded_pages_and_indexed_duration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=pathlib.Path(folder)/"catalog.db"
+            db=sqlite3.connect(path)
+            db.execute("PRAGMA cache_size=-2048")
+            db.execute("PRAGMA temp_store=FILE")
+            db.executescript(SCHEMA)
+            n=1_000_000
+            ins="INSERT INTO files(doc_id,parent_id,path,title,size,modified,generation,status,channels,duration) VALUES(?,?,?,?,?,?,?,?,?,?)"
+            start=time.perf_counter()
+            # Generate lazily; do not hold the million synthetic rows in memory.
+            db.executemany(ins,((f"primary:Artist{i//20}/Album/{i}.mp3",f"Artist{i//20}/Album",f"Artist{i//20}/Album/{i}.mp3",f"song {i}",100000,456,2,1,2,60_000_000+i*1000) for i in range(n)))
+            db.commit()
+            seeded=time.perf_counter()-start
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM files").fetchone()[0],n)
+            near=query("NEARBY")
+            params=(2,557500000,562500000,0,0)
+            plan=db.execute("EXPLAIN QUERY PLAN "+near,params).fetchall()
+            self.assertTrue(any("files_duration" in str(r) for r in plan),plan)
+            self.assertFalse(any("TEMP B-TREE" in str(r) for r in plan),plan)
+            t=time.perf_counter()
+            last_duration,last_id=0,0
+            count=0
+            while True:
+                page=db.execute(near,(2,557500000,562500000,last_duration,last_id)).fetchall()
+                self.assertLessEqual(len(page),128)
+                if not page:break
+                count+=len(page)
+                last_id,last_duration=page[-1][0],page[-1][7]
+            elapsed=time.perf_counter()-t
+            self.assertEqual(count,5001)
+            title=db.execute("SELECT rid,doc_id FROM files WHERE title=? AND rid>? ORDER BY rid LIMIT 128",("song 999999",0)).fetchall()
+            self.assertEqual(len(title),1)
+            self.assertIn("999999.mp3",title[0][1])
+            # Pending pages have an index even when sparse, and rows removed between scans disappear.
+            db.execute("UPDATE files SET status=0,duration=0,channels=0 WHERE rid IN (1,500000,1000000)")
+            pending=db.execute(query("PENDING"),("2",)).fetchall()
+            self.assertEqual([r[0] for r in pending],[1,500000,1000000])
+            db.execute("UPDATE files SET generation=1 WHERE rid=1000000")
+            db.execute("DELETE FROM files WHERE generation<>?",(2,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM files").fetchone()[0],n-1)
+            db.commit()
+            print(f"1M disk catalog: seed {seeded:.2f}s, {count} duration matches paged in {elapsed:.3f}s, database {path.stat().st_size/1024**2:.1f} MiB",flush=True)
+            db.close()
+
+if __name__=="__main__": unittest.main()

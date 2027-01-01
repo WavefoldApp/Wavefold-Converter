@@ -54,14 +54,26 @@ internal object LibraryPathPolicy {
         return "$stem.${target.extension}"
     }
 
+    internal class CollisionMatcher(requested: String) {
+        private val expected=key(requested)
+        private val stem=expected.substringBeforeLast('.')
+        private val extension=expected.substringAfterLast('.')
+        private val numbered=Regex(Regex.escape(stem) + """ \((?:[2-9]|[1-9][0-9]+)\)\.""" + Regex.escape(extension))
+        var exact: String? = null
+            private set
+        var copy: String? = null
+            private set
+        fun accept(name:String) {
+            val normalized=key(name)
+            if(normalized==expected) exact=name
+            else if(copy==null && numbered.matches(normalized)) copy=name
+        }
+        val result get()=exact ?: copy
+    }
     fun collision(requested: String, existing: Iterable<String>): String? {
-        val expected = key(requested)
-        val names = existing.toList()
-        names.firstOrNull { key(it) == expected }?.let { return it }
-        val stem = expected.substringBeforeLast('.')
-        val extension = expected.substringAfterLast('.')
-        val numbered = Regex(Regex.escape(stem) + """ \((?:[2-9]|[1-9][0-9]+)\)\.""" + Regex.escape(extension))
-        return names.firstOrNull { numbered.matches(key(it)) }
+        val matcher=CollisionMatcher(requested)
+        for(name in existing) { matcher.accept(name); matcher.exact?.let { return it } }
+        return matcher.result
     }
 
     private val reserved = setOf("CON", "PRN", "AUX", "NUL") +

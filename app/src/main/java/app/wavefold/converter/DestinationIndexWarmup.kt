@@ -1,0 +1,69 @@
+package app.wavefold.converter
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Start the read-only index while the user chooses audio; never run a second scan beside
+ * conversion. Cancellation preserves already read headers in the disposable cache. */
+internal object DestinationIndexWarmup {
+    private val gate = Mutex()
+    private val lock = Any()
+    private var job: Job? = null
+    private var requested: Pair<Uri,AudioConversionPolicy.Format>? = null
+    private data class Prepared(val key:Pair<Uri,AudioConversionPolicy.Format>,val generation:Long,val start:Long)
+    private var prepared:Prepared?=null
+
+    fun prepare(scope: CoroutineScope, context: Context, tree: Uri, format: AudioConversionPolicy.Format) {
+        if (!LibraryOutput.allowedTree(tree) || ConversionSession.state.value.running) return
+        synchronized(lock) {
+            if (ConversionSession.state.value.running || requested == (tree to format)) return
+            job?.cancel()
+            requested=tree to format
+            prepared=null
+            val key=tree to format
+            val started=android.os.SystemClock.elapsedRealtime()
+            job=scope.launch(Dispatchers.IO,start=CoroutineStart.LAZY) {
+                gate.withLock {
+                    if (!ConversionSession.state.value.running) {
+                        try {
+                            val destination=LibraryOutput(context,tree)
+                            withTimeoutOrNull(15_000L) {
+                                val duplicates=DestinationDuplicates(context,destination,format,context.cacheDir)
+                                synchronized(lock) {
+                                    if(requested==key)prepared=Prepared(key,duplicates.generation,started)
+                                }
+                                duplicates.prime()
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) {
+                            // Optional optimization only; conversion still validates via SAF.
+                        }
+                    }
+                }
+            }.also { it.start() }
+        }
+    }
+
+    fun cancel() = synchronized(lock) { job?.cancel() }
+
+    suspend fun stopAndAwait(tree:Uri,format:AudioConversionPolicy.Format):Long? {
+        cancel()
+        // Wait for current header readers and committed index pages. Reuse only the same
+        // immediately preceding preparation session; an older snapshot requires a fresh scan.
+        gate.withLock { }
+        return synchronized(lock) {
+            val saved=prepared
+            prepared=null
+            saved?.takeIf { it.key==(tree to format) &&
+                android.os.SystemClock.elapsedRealtime()-it.start in 0L..60_000L }?.generation
+        }
+    }
+}

@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS catalog_meta (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL);
+INSERT OR IGNORE INTO catalog_meta(id,generation) VALUES(1,0);
+CREATE TABLE IF NOT EXISTS files (
+    rid INTEGER PRIMARY KEY,
+    doc_id TEXT NOT NULL UNIQUE,
+    parent_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    title TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    modified INTEGER NOT NULL DEFAULT 0,
+    generation INTEGER NOT NULL,
+    status INTEGER NOT NULL DEFAULT 0,
+    channels INTEGER NOT NULL DEFAULT 0,
+    duration INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS files_title ON files(title,rid);
+CREATE INDEX IF NOT EXISTS files_parent_title ON files(parent_id,title,rid);
+CREATE INDEX IF NOT EXISTS files_duration ON files(generation,duration,rid);
+CREATE INDEX IF NOT EXISTS files_pending ON files(generation,status,rid);
+CREATE TABLE IF NOT EXISTS folders (doc_id TEXT PRIMARY KEY, path TEXT NOT NULL, rank INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS folders_pending ON folders(done,rank DESC,doc_id);
+CREATE TABLE IF NOT EXISTS compared (rid INTEGER PRIMARY KEY);

@@ -31,7 +31,7 @@ internal object LocalAudioConverter {
     private const val RESERVE_BYTES = 64L * 1024 * 1024
     enum class State { SAVED, ALREADY_CONVERTED, DESTINATION_CONFLICT, SAME_FORMAT, UNSUPPORTED, FAILED }
     data class Result(val song: Track, val state: State, val output: String? = null, val reason: String? = null, val reviewOriginal: Boolean = false, val cleanupRequested: Boolean = false, val originalRemoved: Boolean = false)
-    data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false)
+    data class Progress(val index: Int, val total: Int, val song: Track, val fraction: Float, val checking: Boolean = false, val checkedFiles: Int = 0)
     private data class Audio(val format: AudioConversionPolicy.Format, val channels: Int, val sampleRate: Int, val durationUs: Long)
 
     fun available(context: Context): Boolean =
@@ -54,6 +54,7 @@ internal object LocalAudioConverter {
         var temp: File? = null
         var batchIndex: DestinationDuplicates? = null
         try {
+            val warmGeneration=DestinationIndexWarmup.stopAndAwait(tree,target)
             require(available(context)) { "Audio converter unavailable on this device" }
             require(LibraryOutput.allowedTree(tree)) { "Choose an on-device folder" }
             val destination = LibraryOutput(context, tree)
@@ -66,7 +67,7 @@ internal object LocalAudioConverter {
             val tracks = songs.distinctBy { it.localUri }
             // One reusable buffer for the serial batch, avoiding per-track large allocations.
             val copyBuffer = ByteArray(512 * 1024)
-            val duplicates = DestinationDuplicates(context, destination, target, batchDir).also { batchIndex = it }
+            val duplicates = DestinationDuplicates(context, destination, target, batchDir, warmGeneration).also { batchIndex = it }
             for ((index, song) in tracks.withIndex()) {
                 coroutineContext.ensureActive()
                 if (!shouldProcess(song)) continue
@@ -77,10 +78,12 @@ internal object LocalAudioConverter {
                 // The main-thread progress callback claims the active row before checking removal.
                 if (!shouldProcess(song)) continue
                 val result = try {
-                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, cleanupVerifiedFlac) { value ->
+                    convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, cleanupVerifiedFlac,
+                        onChecked = { count -> onProgress(Progress(index + 1, tracks.size, song, 0f, checking = true, checkedFiles = count)) }) { value ->
                         onProgress(Progress(index + 1, tracks.size, song, value))
                     }
                 } catch (e: CancellationException) { throw e }
+                catch (e: android.database.sqlite.SQLiteException) { throw e }
                 catch (e: LibraryOutput.Collision) { Result(song, State.DESTINATION_CONFLICT, output = e.path) }
                 catch (e: Exception) { Result(song, State.FAILED, reason = e.localizedMessage?.take(240)) }
                 if (result.state == State.SAVED) {
@@ -94,17 +97,20 @@ internal object LocalAudioConverter {
                     // A completed destructive action must be reported even if batch cancellation races it.
                     withContext(NonCancellable) { onResult(result) }
                 } else onResult(result)
+                check(duplicates.healthy) { "Destination index could not be updated" }
             }
         } finally {
-            batchIndex?.saveCache()
-            temp?.deleteRecursively()
-            serial.unlock()
+            // Even a failed cache close must not permanently lock future conversions.
+            try {
+                runCatching { batchIndex?.saveCache() }
+                temp?.deleteRecursively()
+            } finally { serial.unlock() }
         }
     }
 
     private suspend fun convertOne(
         context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, cleanupVerifiedFlac: Boolean, progress: suspend (Float) -> Unit,
+        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray, cleanupVerifiedFlac: Boolean, onChecked: suspend (Int) -> Unit, progress: suspend (Float) -> Unit,
     ): Result {
         val uri = Uri.parse(song.localUri)
         if (!LocalDocuments.allowed(uri)) return Result(song, State.UNSUPPORTED, reason = "Choose on-device audio")
@@ -128,12 +134,12 @@ internal object LocalAudioConverter {
                 return Result(song, State.UNSUPPORTED, reason = "MP3 supports mono and stereo only")
             fun plan(tags: Metadata): LibraryOutput.Plan = destination.plan(
                 destination.folder(organizeLibrary, tags.albumArtist, tags.artist, tags.album),
-                LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target)
+                LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target,duplicates::indexedCollision)
             // Same-name collision is checked before native encoding, even if fingerprinting fails.
             var planned: LibraryOutput.Plan? = null
             val clean = cleanupVerifiedFlac && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3
             val sourceStamp = if (clean) LocalDocuments.stamp(context,uri) else null
-            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs), searchHints(context, uri, song, name))
+            val duplicate = duplicates.find(uri, LocalAudioFingerprint.Info(audio.format, audio.channels, audio.durationUs), searchHints(context, uri, song, name), onChecked)
             if (duplicate != null) {
                 coroutineContext.ensureActive()
                 val removed = clean && !duplicate.sameDocument &&
@@ -218,7 +224,7 @@ internal object LocalAudioConverter {
                 }
             } ?: error("Cannot write destination file")
             committed = true
-            duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(converted.format, converted.channels, converted.durationUs))
+            duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(converted.format, converted.channels, converted.durationUs), requireNotNull(planned).folder.uri)
             return Result(song, State.SAVED, relativeName)
         } finally {
             if (!committed) created?.takeUnless { destination.sameDocument(uri,it) }?.let {
@@ -305,16 +311,21 @@ internal object LocalAudioConverter {
         var albumArtist: String? = null
         var title: String? = null
         var album: String? = null
+        var track: String? = null
         try {
             reader.setDataSource(context, uri)
             artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             albumArtist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             album = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            track = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
         } catch (_: Exception) {
             // Missing/broken tags only reduce prioritization, never duplicate coverage.
         } finally { reader.release() }
-        return DestinationSearchHints(listOf(artist, albumArtist, song.artist), album, listOf(title, song.title, filename))
+        val numbered=track?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf{it>0}?.let{
+            it.toString().padStart(2,'0')+". "+(title ?: song.title)
+        }
+        return DestinationSearchHints(listOf(artist, albumArtist, song.artist), album, listOf(filename,numbered,title,song.title))
     }
 
     private fun inspect(context: Context, uri: Uri): Audio? {

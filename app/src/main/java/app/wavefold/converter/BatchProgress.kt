@@ -74,7 +74,7 @@ internal data class BatchProgress(
          */
         fun acceptProgress(snapshot: QueueSnapshot, incoming: LocalAudioConverter.Progress): LocalAudioConverter.Progress? {
             if (!snapshot.running || snapshot.results.containsKey(incoming.song.localUri) ||
-                snapshot.tracks.none { it.localUri == incoming.song.localUri }) return snapshot.current
+                !QueueMembership.contains(snapshot.tracks,incoming.song.localUri)) return snapshot.current
             val previous = snapshot.current
             val prior = if (previous?.song?.localUri == incoming.song.localUri) sanitize(previous.fraction) else 0f
             return incoming.copy(fraction = maxOf(prior, sanitize(incoming.fraction)))

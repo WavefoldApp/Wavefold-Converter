@@ -71,6 +71,12 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old.uri), destinationFlags) }
         }
         ConversionSession.update { it.copy(error = null) }
+        prepareDestination(organizeLibrary)
+    }
+
+    fun prepareDestination(organizeLibrary: Boolean) {
+        val tree = mutableDestinations.value[organizeLibrary]?.uri?.let(Uri::parse) ?: return
+        if (hasTreeGrant(tree)) DestinationIndexWarmup.prepare(viewModelScope,app,tree,state.value.target)
     }
 
     fun startSelected(organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean = false): Boolean {
@@ -82,6 +88,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
             return false
         }
+        DestinationIndexWarmup.cancel()
         start(tree, organizeLibrary, cleanupVerifiedFlac)
         return state.value.running
     }

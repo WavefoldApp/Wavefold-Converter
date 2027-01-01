@@ -2,12 +2,13 @@ package app.wavefold.converter
 
 import android.content.Context
 import android.net.Uri
+import android.database.Cursor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 
-/** All access is relative to the local tree that the user explicitly chose with SAF. */
-internal class LibraryOutput(private val context: Context, private val tree: Uri) {
+/** All access is relative to the local tree explicitly chosen with SAF. Never cache a whole tree in RAM. */
+internal class LibraryOutput(private val context: Context, internal val tree: Uri) {
     companion object {
         fun allowedTree(uri: Uri): Boolean = uri.scheme == "content" &&
             uri.authority in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents") &&
@@ -15,126 +16,174 @@ internal class LibraryOutput(private val context: Context, private val tree: Uri
     }
     private data class Child(val id: String, val name: String, val directory: Boolean, val mime: String? = null, val stamp: LocalDocuments.Stamp? = null)
     data class Folder(val uri: Uri, val path: String = "")
-    private val root = Folder(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
-    private val cr get() = context.contentResolver
-    private val lists = HashMap<Uri, MutableList<Child>>()
-    private val directories = HashMap<Pair<Uri, String>, Folder>()
-    private fun children(parent: Uri): MutableList<Child> = lists.getOrPut(parent) {
-        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
-        cr.query(uri, arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED),
-            null, null, null)?.use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    val stamp = if (!cursor.isNull(3) && !cursor.isNull(4))
-                        LocalDocuments.Stamp(cursor.getLong(3), cursor.getLong(4))
-                            .takeIf { it.size > 0 && it.modified > 0 } else null
-                    add(Child(cursor.getString(0), cursor.getString(1), cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getString(2), stamp))
-                }
-            }.toMutableList()
-        } ?: error("Cannot read destination folder")
-    }
-
     data class Existing(val uri: Uri, val path: String, val stamp: LocalDocuments.Stamp? = null)
-    private val frontier = DestinationFrontier(root, { DocumentsContract.getDocumentId(it.uri) }, { it.path })
-    fun existingAudio(target: AudioConversionPolicy.Format, hints: DestinationSearchHints,
-                      checkCancelled: () -> Unit): Sequence<List<Existing>> =
-        frontier.batches(hints, checkCancelled) { parent ->
-            val folders = ArrayList<Folder>()
-            val found = ArrayList<Existing>()
-            for (child in children(parent.uri)) {
+    internal val root = Folder(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)))
+    private val cr get() = context.contentResolver
+    private val directories=object: LinkedHashMap<Pair<Uri,String>,Folder>(64,0.75f,true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Uri,String>,Folder>?)=size>256
+    }
+    private fun query(parent:Uri): Cursor {
+        val uri=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(parent))
+        return cr.query(uri,arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED),
+            null,null,null) ?: error("Cannot read destination folder")
+    }
+    private fun child(cursor:Cursor):Child {
+        val stamp=if(!cursor.isNull(3) && !cursor.isNull(4))
+            LocalDocuments.Stamp(cursor.getLong(3),cursor.getLong(4)).takeIf{it.size>0 && it.modified>0} else null
+        val mime=cursor.getString(2)
+        return Child(cursor.getString(0),cursor.getString(1),mime==Document.MIME_TYPE_DIR,mime,stamp)
+    }
+    /** Fully drain one directory through bounded pages; cancellation always closes its cursor. */
+    suspend fun scanFolder(parent:Folder,target:AudioConversionPolicy.Format,checkCancelled:()->Unit,
+                           onPage:suspend(List<Existing>,List<DestinationCatalog.Directory>)->Unit) {
+        query(parent.uri).use { cursor ->
+            val files=ArrayList<Existing>(DestinationCatalog.PAGE)
+            val folders=ArrayList<DestinationCatalog.Directory>(DestinationCatalog.PAGE)
+            while(cursor.moveToNext()) {
                 checkCancelled()
-                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child.id)
-                if (child.directory) folders.add(Folder(uri, parent.path + child.name + "/"))
-                else if (AudioConversionPolicy.fromMime(child.mime) == target ||
-                    child.name.endsWith("." + target.extension, ignoreCase = true))
-                    found.add(Existing(uri, parent.path + child.name, child.stamp))
+                val c=child(cursor)
+                if(c.directory) folders.add(DestinationCatalog.Directory(c.id,parent.path+c.name+"/"))
+                else if(AudioConversionPolicy.fromMime(c.mime)==target || c.name.endsWith("."+target.extension,true))
+                    files.add(Existing(DocumentsContract.buildDocumentUriUsingTree(tree,c.id),parent.path+c.name,c.stamp))
+                if(files.size+folders.size>=DestinationCatalog.PAGE) {
+                    onPage(files,folders);files.clear();folders.clear()
+                }
             }
-            folders to found
+            if(files.isNotEmpty() || folders.isNotEmpty()) onPage(files,folders)
         }
-
-    fun folder(organize: Boolean, albumArtist: String?, artist: String?, album: String?): Folder {
-        if (!organize) return root
-        val artistName = LibraryPathPolicy.artist(albumArtist, artist, context.getString(R.string.library_unknown_artist))
-        val albumName = LibraryPathPolicy.component(album, context.getString(R.string.library_unknown_album))
-        return directory(directory(root, artistName), albumName)
     }
 
-    private fun directory(parent: Folder, name: String): Folder = directories.getOrPut(parent.uri to LibraryPathPolicy.key(name)) {
-        val list = children(parent.uri)
-        var candidate = name
-        var suffix = 2
-        while (true) {
-            val found = list.firstOrNull { LibraryPathPolicy.key(it.name) == LibraryPathPolicy.key(candidate) }
-            if (found == null) break
-            if (found.directory) return@getOrPut Folder(DocumentsContract.buildDocumentUriUsingTree(tree, found.id), parent.path + found.name + "/")
-            candidate = "$name (${suffix++})"
+    /** The local external storage provider uses path-based document IDs. Resolve exact
+     * artist/album directories directly before walking a 50k-artist root. Missing/unusual
+     * providers fall back to the normal SAF scan; no new permission or filesystem path. */
+    fun directFolders(hints:DestinationSearchHints):List<DestinationCatalog.Directory> {
+        if(tree.authority!="com.android.externalstorage.documents") return emptyList()
+        val rootId=DocumentsContract.getTreeDocumentId(tree)
+        if(!rootId.contains(':'))return emptyList()
+        val prefix=if(rootId.endsWith(":") || rootId.endsWith("/")) rootId else "$rootId/"
+        return hints.directAlbumFolders.mapNotNull { path->
+            val id=prefix+path
+            val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+            val exists=runCatching{
+                cr.query(uri,arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_MIME_TYPE),null,null,null)?.use {
+                    it.moveToFirst() && it.getString(0)==id && it.getString(1)==Document.MIME_TYPE_DIR
+                }==true
+            }.getOrDefault(false)
+            if(exists)DestinationCatalog.Directory(id,path+"/") else null
         }
-        val uri = DocumentsContract.createDocument(cr, parent.uri, Document.MIME_TYPE_DIR, candidate)
-            ?: error("Cannot create music folder")
-        val id = DocumentsContract.getDocumentId(uri)
-        check(list.none { it.id == id }) { "Destination directory already exists" }
-        val scoped = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        val actual = displayName(scoped, candidate)
-        list.add(Child(id, actual, true))
-        Folder(scoped, parent.path + actual + "/")
     }
 
-    class Collision(val path: String) : IllegalStateException("Destination already exists: $path")
-    data class Plan(val folder: Folder, val name: String)
-    private fun refreshed(folder: Folder): MutableList<Child> {
-        lists.remove(folder.uri)
-        return children(folder.uri)
+    /** Exact names can also be resolved directly inside a huge flat directory. */
+    fun directFiles(folder:Folder,target:AudioConversionPolicy.Format,hints:DestinationSearchHints):List<Existing> {
+        if(tree.authority!="com.android.externalstorage.documents")return emptyList()
+        val parentId=DocumentsContract.getDocumentId(folder.uri)
+        val prefix=if(parentId.endsWith(":")||parentId.endsWith("/"))parentId else "$parentId/"
+        return hints.directNames(target).mapNotNull { name ->
+            val id=prefix+name
+            val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+            val c=runCatching {
+                cr.query(uri,arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE,Document.COLUMN_LAST_MODIFIED),null,null,null)?.use {
+                    if(it.moveToFirst())child(it)else null
+                }
+            }.getOrNull()
+            c?.takeIf{it.id==id && !it.directory}?.let{Existing(uri,folder.path+it.name,it.stamp)}
+        }
     }
 
-    fun plan(folder: Folder, inputName: String, target: AudioConversionPolicy.Format): Plan {
-        val filename = LibraryPathPolicy.destinationName(inputName,target)
-        LibraryPathPolicy.collision(filename, refreshed(folder).map { it.name })?.let {
-            throw Collision(folder.path + it)
+    fun folder(organize:Boolean,albumArtist:String?,artist:String?,album:String?):Folder {
+        if(!organize) return root
+        val artistName=LibraryPathPolicy.artist(albumArtist,artist,context.getString(R.string.library_unknown_artist))
+        val albumName=LibraryPathPolicy.component(album,context.getString(R.string.library_unknown_album))
+        return directory(directory(root,artistName),albumName)
+    }
+
+    private fun directory(parent:Folder,name:String):Folder=directories.getOrPut(parent.uri to LibraryPathPolicy.key(name)) {
+        var candidate=name
+        var suffix=2
+        while(true) {
+            val expected=LibraryPathPolicy.key(candidate)
+            val guard=DocumentIdGuard()
+            var found:Child?=null
+            query(parent.uri).use { cursor->
+                while(cursor.moveToNext()){
+                    val c=child(cursor);guard.add(c.id)
+                    if(LibraryPathPolicy.key(c.name)==expected) { found=c;break }
+                }
+            }
+            val existing=found
+            if(existing!=null) {
+                if(existing.directory) return@getOrPut Folder(DocumentsContract.buildDocumentUriUsingTree(tree,existing.id),parent.path+existing.name+"/")
+                candidate="$name (${suffix++})"
+                continue
+            }
+            val uri=DocumentsContract.createDocument(cr,parent.uri,Document.MIME_TYPE_DIR,candidate) ?: error("Cannot create music folder")
+            val id=DocumentsContract.getDocumentId(uri)
+            check(!guard.contains(id)){"Destination directory already exists"}
+            val scoped=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+            val actual=displayName(scoped,candidate)
+            return@getOrPut Folder(scoped,parent.path+actual+"/")
         }
+        @Suppress("UNREACHABLE_CODE")
+        error("Cannot resolve destination folder")
+    }
+
+    class Collision(val path:String):IllegalStateException("Destination already exists: $path")
+    data class Plan(val folder:Folder,val name:String)
+    private fun checkCollision(folder:Folder,name:String,guard:DocumentIdGuard?=null) {
+        val matcher=LibraryPathPolicy.CollisionMatcher(name)
+        query(folder.uri).use { cursor ->
+            while(cursor.moveToNext()) {
+                matcher.accept(cursor.getString(1));guard?.add(cursor.getString(0))
+                if(matcher.exact!=null) break
+            }
+        }
+        matcher.result?.let { throw Collision(folder.path+it) }
+    }
+    fun plan(folder:Folder,inputName:String,target:AudioConversionPolicy.Format,
+             indexedCollision:((Folder,String)->String?)?=null):Plan {
+        val filename=LibraryPathPolicy.destinationName(inputName,target)
+        // The completed inventory avoids a redundant pre-encode folder read. The final
+        // create still always rechecks the live provider, including non-audio children.
+        if(indexedCollision==null) checkCollision(folder,filename)
+        else indexedCollision(folder,filename)?.let { throw Collision(folder.path+it) }
         return Plan(folder,filename)
     }
 
-    /** Recheck immediately before SAF creation, and never accept provider-generated (2) names.
-     * A conflicting provider response is never opened for writing. */
-    fun create(plan: Plan, target: AudioConversionPolicy.Format, original: Uri): Pair<Uri, String> {
-        val folder = plan.folder
-        val list = refreshed(folder)
-        val filename = plan.name
-        LibraryPathPolicy.collision(filename,list.map { it.name })?.let { throw Collision(folder.path + it) }
-        val uri = DocumentsContract.createDocument(cr, folder.uri, target.mime, filename)
-            ?: error("Cannot create destination file")
-        val id = DocumentsContract.getDocumentId(uri)
-        check(list.none { it.id == id }) { "Provider returned an existing document" }
-        val scoped = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-        check(!sameDocument(original,scoped)) { "Provider returned the source document" }
-        val actual = displayName(scoped, "")
-        if (LibraryPathPolicy.key(actual) != LibraryPathPolicy.key(filename)) {
-            // Only remove the newly created EMPTY placeholder, not an existing audio file.
-            val empty = runCatching {
-                cr.query(scoped,arrayOf(OpenableColumns.SIZE),null,null,null)?.use {
-                    it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L
-                } == true
-            }.getOrDefault(false)
-            if (empty) runCatching { DocumentsContract.deleteDocument(cr,scoped) }
-            lists.remove(folder.uri)
-            throw Collision(folder.path + filename)
-        }
-        list.add(Child(id, actual, false, target.mime))
-        return scoped to (folder.path + actual)
-    }
-
-    fun sameDocument(a: Uri,b: Uri): Boolean =
-        a == b || a.authority == b.authority && runCatching {
-            DocumentsContract.getDocumentId(a) == DocumentsContract.getDocumentId(b)
+    /** Recheck immediately before SAF creation. A compact id guard detects a provider
+     * returning an already existing document without retaining its full directory in RAM. */
+    fun create(plan:Plan,target:AudioConversionPolicy.Format,original:Uri):Pair<Uri,String> {
+        val folder=plan.folder
+        val filename=plan.name
+        val guard=DocumentIdGuard()
+        checkCollision(folder,filename,guard)
+        val uri=DocumentsContract.createDocument(cr,folder.uri,target.mime,filename) ?: error("Cannot create destination file")
+        val id=DocumentsContract.getDocumentId(uri)
+        check(!guard.contains(id)){"Provider returned an existing document"}
+        val scoped=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+        check(!sameDocument(original,scoped)){"Provider returned the source document"}
+        val actual=displayName(scoped,"")
+        // Never open a preexisting or nonempty provider response for writing.
+        val empty=runCatching {
+            cr.query(scoped,arrayOf(OpenableColumns.SIZE),null,null,null)?.use {
+                it.moveToFirst() && !it.isNull(0) && it.getLong(0)==0L
+            }==true
         }.getOrDefault(false)
-
-    private fun displayName(uri: Uri, fallback: String): String =
-        runCatching { cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        } }.getOrNull() ?: fallback
-
-    fun forget(uri: Uri) {
-        val id = DocumentsContract.getDocumentId(uri)
-        lists.values.forEach { list -> list.removeAll { it.id == id } }
+        if(LibraryPathPolicy.key(actual)!=LibraryPathPolicy.key(filename)){
+            if(empty) runCatching{DocumentsContract.deleteDocument(cr,scoped)}
+            throw Collision(folder.path+filename)
+        }
+        check(empty){"Provider did not return an empty new file"}
+        return scoped to (folder.path+actual)
     }
+    fun sameDocument(a:Uri,b:Uri):Boolean =
+        a==b || a.authority==b.authority && runCatching {
+            DocumentsContract.getDocumentId(a)==DocumentsContract.getDocumentId(b)
+        }.getOrDefault(false)
+    private fun displayName(uri:Uri,fallback:String):String =
+        runCatching{cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+            if(it.moveToFirst())it.getString(0)else null
+        }}.getOrNull() ?: fallback
+
+    // No file-name/cache map to invalidate after cleanup; next SAF query is authoritative.
+    fun forget(uri:Uri) { }
 }

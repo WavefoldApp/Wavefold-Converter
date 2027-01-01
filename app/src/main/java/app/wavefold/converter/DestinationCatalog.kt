@@ -1,0 +1,188 @@
+package app.wavefold.converter
+
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.Closeable
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Disposable, app-private SQLite inventory scoped to the selected SAF tree and target format.
+ * Only names, document identifiers, stamps and audio headers are stored; no recording bytes.
+ * A fresh generation validates the current tree before negative results; cached positives
+ * always reopen the authorized document and compare audio. Memory is bounded by PAGE.
+ */
+internal class DestinationCatalog(
+    context: Context,
+    private val tree: Uri,
+    private val target: AudioConversionPolicy.Format,
+    resumeGeneration: Long? = null,
+) : Closeable {
+    data class Row(val rid: Long, val document: LibraryOutput.Existing, val info: LocalAudioFingerprint.Info?, val generation: Long)
+    data class Directory(val id: String, val path: String)
+    private val db: SQLiteDatabase
+    val generation: Long
+
+    init {
+        val folder=File(context.cacheDir,"destination-index")
+        check(folder.mkdirs() || folder.isDirectory)
+        val digest=MessageDigest.getInstance("SHA-256").digest((tree.toString()+"|"+target.name).toByteArray(Charsets.UTF_8))
+        val name=buildString(68) { append("catalog-"); for(b in digest) { val v=b.toInt() and 255; append(HEX[v ushr 4]);append(HEX[v and 15]) };append(".db") }
+        val file=File(folder,name)
+        // Keep at most four previously authorized destinations/formats, all discardable.
+        folder.listFiles()?.filter { it.isFile && it.name.matches(Regex("catalog-[0-9a-f]{64}\\.db")) && it != file }
+            ?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { SQLiteDatabase.deleteDatabase(it) }
+        // At least the encoder's reserve must remain. The inventory is discardable but a
+        // failed database write must not turn into a false "no duplicate".
+        check(folder.usableSpace>64L*1024*1024) { "Not enough free storage for destination index" }
+        val opened=SQLiteDatabase.openOrCreateDatabase(file,null)
+        try {
+            opened.execSQL("PRAGMA cache_size=-2048")
+            opened.execSQL("PRAGMA temp_store=FILE")
+            opened.execSQL("PRAGMA synchronous=NORMAL")
+            opened.setMaximumSize(1024L*1024*1024)
+            opened.enableWriteAheadLogging()
+            context.assets.open("destination-index.sql").bufferedReader().use { reader ->
+                reader.readText().split(';').map(String::trim).filter(String::isNotEmpty).forEach { opened.execSQL(it) }
+            }
+            opened.beginTransactionNonExclusive()
+            try {
+                val previous=opened.rawQuery("SELECT generation FROM catalog_meta WHERE id=1",null).use { c -> check(c.moveToFirst());c.getLong(0) }
+                val resume=resumeGeneration==previous && previous>0 && opened.rawQuery("SELECT 1 FROM folders LIMIT 1",null).use{it.moveToFirst()}
+                if(resume)generation=previous else {
+                    generation=previous+1
+                    opened.execSQL("UPDATE catalog_meta SET generation=? WHERE id=1",arrayOf(generation))
+                    opened.execSQL("DELETE FROM folders")
+                    opened.execSQL("INSERT INTO folders(doc_id,path,rank) VALUES(?,?,0)",arrayOf(DocumentsContract.getTreeDocumentId(tree),""))
+                }
+                opened.execSQL("DELETE FROM compared")
+                opened.setTransactionSuccessful()
+            } finally { opened.endTransaction() }
+            db=opened
+            file.setLastModified(System.currentTimeMillis())
+        } catch(e:Exception) { opened.close(); throw e }
+    }
+
+    private inline fun transaction(block: () -> Unit) {
+        db.beginTransactionNonExclusive()
+        try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() }
+    }
+
+    /** One bounded provider page per transaction. Old header survives only a reliable equal stamp. */
+    fun discover(parent: String, documents: List<LibraryOutput.Existing>, folders: List<Directory>, hints: DestinationSearchHints) {
+        require(documents.size+folders.size <= PAGE)
+        transaction {
+            db.compileStatement(UPDATE_DOCUMENT).use { update ->
+                db.compileStatement(INSERT_DOCUMENT).use { insert ->
+                    documents.forEach { document ->
+                        val id=DocumentsContract.getDocumentId(document.uri)
+                        val modified=document.stamp?.modified ?: 0
+                        val size=document.stamp?.size ?: 0
+                        val title=DestinationSearchHints.normalizedTitle(document.path.substringAfterLast('/'))
+                        // Repeated directory alias sightings in the same generation keep their
+                        // valid headers, with change detection on actual stamp rather than name.
+                        update.clearBindings()
+                        update.bindLong(1,size);update.bindLong(2,modified)
+                        update.bindString(3,parent);update.bindString(4,document.path);update.bindString(5,title)
+                        update.bindLong(6,size);update.bindLong(7,modified);update.bindLong(8,generation);update.bindString(9,id)
+                        if(update.executeUpdateDelete()==0) {
+                            insert.clearBindings()
+                            insert.bindString(1,id);insert.bindString(2,parent);insert.bindString(3,document.path);insert.bindString(4,title)
+                            insert.bindLong(5,size);insert.bindLong(6,modified);insert.bindLong(7,generation)
+                            insert.executeInsert()
+                        }
+                    }
+                }
+            }
+            db.compileStatement("INSERT OR IGNORE INTO folders(doc_id,path,rank) VALUES(?,?,?)").use { add ->
+                folders.forEach { folder ->
+                    add.clearBindings();add.bindString(1,folder.id);add.bindString(2,folder.path)
+                    add.bindLong(3,hints.folderScore(folder.path).toLong());add.executeInsert()
+                }
+            }
+        }
+    }
+
+    fun registerDirect(folder:Directory):Boolean {
+        // Reserve in the same disk frontier so normal traversal cannot re-read this directory.
+        db.execSQL("INSERT OR IGNORE INTO folders(doc_id,path,rank) VALUES(?,?,1000)",arrayOf<Any>(folder.id,folder.path))
+        return db.rawQuery("SELECT done FROM folders WHERE doc_id=?",arrayOf(folder.id)).use { c -> c.moveToFirst() && c.getInt(0)==0 }
+    }
+    fun nextDirectory(): Directory? = db.rawQuery(NEXT_DIRECTORY,null).use { c ->
+        if(c.moveToFirst()) Directory(c.getString(0),c.getString(1)) else null
+    }
+    fun folder(directory: Directory)=LibraryOutput.Folder(DocumentsContract.buildDocumentUriUsingTree(tree,directory.id),directory.path)
+    fun completeDirectory(id: String) { db.execSQL("UPDATE folders SET done=1 WHERE doc_id=?",arrayOf(id)) }
+    fun completeScan() { db.execSQL("DELETE FROM files WHERE generation<>?",arrayOf(generation)) }
+
+    fun direct(id:String):Row? = query("SELECT $COLUMNS FROM files WHERE doc_id=? LIMIT 1",listOf(id)).firstOrNull()
+
+    fun startSearch() { db.execSQL("DELETE FROM compared") }
+    fun alreadyCompared(rid:Long):Boolean = db.rawQuery("SELECT 1 FROM compared WHERE rid=?",arrayOf(rid.toString())).use { it.moveToFirst() }
+    fun compared(rid:Long) { db.execSQL("INSERT OR IGNORE INTO compared(rid) VALUES(?)",arrayOf(rid)) }
+
+    fun named(titles: List<String>, parent: String? = null, after: Long=0): List<Row> {
+        if(titles.isEmpty()) return emptyList()
+        // Bound variable count, SQL parameters rather than interpolation of file/user text.
+        val keys=titles.take(16)
+        val placeholders=keys.joinToString(","){"?"}
+        val clause=if(parent==null)"" else "AND parent_id=? AND generation=?"
+        val args=keys + (if(parent==null) emptyList() else listOf(parent,generation.toString())) + after.toString()
+        return query("SELECT $COLUMNS FROM files WHERE title IN ($placeholders) $clause AND rid>? ORDER BY rid LIMIT $PAGE",args)
+    }
+
+    /** Index range query + keyset cursor; no OFFSET or global sort of one million paths. */
+    fun nearby(duration: Long, afterDuration: Long=0, afterId: Long=0): List<Row> {
+        val lower=(duration-2_500_000L).coerceAtLeast(1)
+        val upper=(duration+2_500_000L).coerceAtLeast(lower)
+        return query(NEARBY,listOf(generation.toString(),lower.toString(),upper.toString(),afterDuration.toString(),afterId.toString()))
+    }
+    fun pending(): List<Row> = query(PENDING,listOf(generation.toString()))
+    fun rowInfo(rows: List<Pair<Row,LocalAudioFingerprint.Info?>>) {
+        transaction {
+            db.compileStatement("UPDATE files SET status=?,channels=?,duration=? WHERE rid=?").use { statement ->
+                for((row,info) in rows) {
+                    val valid=info?.takeIf { it.format==target && it.channels>0 && it.durationUs>0 }
+                    statement.clearBindings();statement.bindLong(1,if(valid!=null)1 else 2)
+                    statement.bindLong(2,valid?.channels?.toLong() ?: 0)
+                    statement.bindLong(3,valid?.durationUs ?: 0)
+                    statement.bindLong(4,row.rid); statement.executeUpdateDelete()
+                }
+            }
+        }
+    }
+    fun added(document: LibraryOutput.Existing, info: LocalAudioFingerprint.Info, parent: String) {
+        discover(parent,listOf(document),emptyList(),DestinationSearchHints())
+        val id=DocumentsContract.getDocumentId(document.uri)
+        db.execSQL("UPDATE files SET status=1,channels=?,duration=? WHERE doc_id=?",arrayOf<Any>(info.channels,info.durationUs,id))
+    }
+    private fun query(sql:String,args:List<String>): List<Row> = db.rawQuery(sql,args.toTypedArray()).use { c ->
+        buildList { while(c.moveToNext()) add(row(c)) }
+    }
+    private fun row(c:Cursor):Row {
+        val stamp=LocalDocuments.Stamp(c.getLong(3),c.getLong(4)).takeIf { it.size>0 && it.modified>0 }
+        val document=LibraryOutput.Existing(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(1)),c.getString(2),stamp)
+        val info=if(c.getInt(5)==1) LocalAudioFingerprint.Info(target,c.getInt(6),c.getLong(7)) else null
+        return Row(c.getLong(0),document,info,c.getLong(8))
+    }
+    override fun close() { db.close() }
+
+    companion object {
+        const val PAGE=128
+        private const val HEX="0123456789abcdef"
+        const val COLUMNS="rid,doc_id,path,size,modified,status,channels,duration,generation"
+        const val NEXT_DIRECTORY="SELECT doc_id,path FROM folders WHERE done=0 ORDER BY rank DESC,doc_id LIMIT 1"
+        // Numbered placeholders keep update binding simple. status=2 is deliberately retried next scan.
+        const val UPDATE_DOCUMENT="""UPDATE files SET
+            duration=CASE WHEN size=?1 AND modified=?2 AND size>0 AND modified>0 AND status=1 THEN duration ELSE 0 END,
+            channels=CASE WHEN size=?1 AND modified=?2 AND size>0 AND modified>0 AND status=1 THEN channels ELSE 0 END,
+            status=CASE WHEN size=?1 AND modified=?2 AND size>0 AND modified>0 AND status=1 THEN 1 ELSE 0 END,
+            parent_id=?3,path=?4,title=?5,size=?6,modified=?7,generation=?8 WHERE doc_id=?9"""
+        const val INSERT_DOCUMENT="INSERT INTO files(doc_id,parent_id,path,title,size,modified,generation) VALUES(?,?,?,?,?,?,?)"
+        const val NEARBY="SELECT $COLUMNS FROM files WHERE generation=? AND duration BETWEEN ? AND ? AND (duration,rid)>(?,?) ORDER BY duration,rid LIMIT $PAGE"
+        const val PENDING="SELECT $COLUMNS FROM files WHERE generation=? AND status=0 ORDER BY rid LIMIT $PAGE"
+    }
+}
