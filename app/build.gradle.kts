@@ -9,8 +9,8 @@ android {
         applicationId = "app.wavefold.converter"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.10-beta.11"
+        versionCode = 14
+        versionName = "0.10-beta.12"
         ndk { abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64")) }
     }
     buildFeatures { compose = true }
