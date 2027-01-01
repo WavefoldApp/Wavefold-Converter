@@ -19,6 +19,36 @@ def query(name):
     return value
 
 class DestinationIndexTest(unittest.TestCase):
+    def test_android_schema_execution_and_partial_beta13_upgrade(self):
+        # The JVM test asserts the actual CatalogSchema output matches this DDL
+        # sequence. Execute each statement separately, exactly as Android does,
+        # rather than executescript (which masked the beta.13 startup failure).
+        statements=[q.strip() for q in "\n".join(line for line in SCHEMA.splitlines() if not line.lstrip().startswith("--")).split(";") if q.strip()]
+        self.assertEqual(len(statements),24)
+        def install(db):
+            with db:
+                for stmt in statements: db.execute(stmt)
+        with tempfile.TemporaryDirectory() as folder:
+            db=sqlite3.connect(pathlib.Path(folder)/"old.db")
+            # Reproduce the shipped beta.13 split until its syntax error, retaining
+            # the earlier tables exactly as on a failed Android initialization.
+            with self.assertRaisesRegex(sqlite3.OperationalError,"near \"stamps\"|near \".*\"|syntax error"):
+                for stmt in SCHEMA.split(";"):
+                    if stmt.strip(): db.execute(stmt.strip())
+            db.commit()
+            db.execute(query("INSERT_DOCUMENT"),("old","album","Artist/old.mp3","old",123,456,1))
+            db.commit()
+            install(db)
+            install(db)  # subsequent startup is idempotent
+            self.assertEqual(db.execute("SELECT doc_id FROM files").fetchall(),[("old",)])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM verified_content").fetchone(),(0,))
+            db.close()
+        db=sqlite3.connect(":memory:")
+        install(db)
+        self.assertEqual(db.execute("SELECT generation FROM catalog_meta WHERE id=1").fetchone(),(0,))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM verified_content").fetchone(),(0,))
+        db.close()
+
     def test_stamp_refresh_keeps_only_reliable_unchanged_headers(self):
         conn=sqlite3.connect(":memory:")
         conn.executescript(SCHEMA)

@@ -24,9 +24,15 @@ internal data class QueueSnapshot(
     val error: String? = null,
     val cancelled: Boolean = false,
     val destinationKey: String? = null,
+    val batchFailed:Boolean=false,
 ) {
     fun requestPause(value: Boolean): QueueSnapshot =
         if (!running) this else copy(pauseRequested = value, paused = paused && value)
+
+    /** Failure is distinct from a voluntary cancellation. Keep completed results and
+     * allow the remaining queue to be retried after either outcome. */
+    fun batchFailure(message:String)=copy(error=message,batchFailed=true,cancelled=false)
+    fun batchCancellation()=copy(batchFailed=false,cancelled=true)
 
     fun hasPendingTracks(): Boolean = tracks.any { it.localUri !in results }
 
@@ -53,7 +59,7 @@ internal data class QueueSnapshot(
         null -> when {
             running && progressFor(track)!=null -> if (progressFor(track)?.checking==true) QueuePhase.CHECKING else QueuePhase.CONVERTING
             running -> QueuePhase.WAITING
-            cancelled || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
+            cancelled || batchFailed || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
             else -> QueuePhase.READY
         }
     }

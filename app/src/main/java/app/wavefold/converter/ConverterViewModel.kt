@@ -103,7 +103,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
 
     val available get() = LocalAudioConverter.available(app)
     fun choose(format: AudioConversionPolicy.Format) {
-        ConversionSession.update { if (!it.running && it.target != format) it.copy(target = format, results = it.results.filterValues { r -> r.originalRemoved }, cancelled = false, error = null) else it }
+        ConversionSession.update { if (!it.running && it.target != format) it.copy(target = format, results = it.results.filterValues { r -> r.originalRemoved }, cancelled = false, batchFailed=false, error = null) else it }
     }
 
     private fun release(uri: String) {
@@ -227,13 +227,13 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         }
         ConversionSession.cancelPending = false
         ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
-        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null, activeProgress = emptyMap(),
+        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, batchFailed=false, error = null, current = null, activeProgress = emptyMap(),
             destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { completeFor(it,cleanupVerifiedFlac) }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
-            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, validating = false, error = app.getString(R.string.failed)) }
+            ConversionSession.update { it.batchFailure(app.getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false, validating = false) }
         }
     }
     fun togglePause() = ConversionSession.requestPause(!state.value.pauseRequested)

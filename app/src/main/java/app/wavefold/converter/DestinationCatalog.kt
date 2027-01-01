@@ -53,11 +53,14 @@ internal class DestinationCatalog(
             opened.execSQL("PRAGMA synchronous=NORMAL")
             opened.setMaximumSize(1024L*1024*1024)
             opened.enableWriteAheadLogging()
-            context.assets.open("destination-index.sql").bufferedReader().use { reader ->
-                reader.readText().split(';').map(String::trim).filter(String::isNotEmpty).forEach { opened.execSQL(it) }
+            val schema=context.assets.open("destination-index.sql").bufferedReader().use { reader ->
+                CatalogSchema.statements(reader.readText())
             }
+            // Complete schema upgrades atomically, including recovery from a prior partial
+            // install. Never clear a user's destination or treat a broken index as absent.
             opened.beginTransactionNonExclusive()
             try {
+                schema.forEach { opened.execSQL(it) }
                 val previous=opened.rawQuery("SELECT generation FROM catalog_meta WHERE id=1",null).use { c -> check(c.moveToFirst());c.getLong(0) }
                 val resume=resumeGeneration==previous && previous>0 && opened.rawQuery("SELECT 1 FROM folders LIMIT 1",null).use{it.moveToFirst()}
                 if(resume)generation=previous else {

@@ -47,6 +47,31 @@ class ConversionQueueTest {
         assertTrue(stopped.results.containsKey(first.localUri))
     }
 
+    @Test fun startupFailureIsNotVoluntaryCancellationAndKeepsAll163TracksRetryable(){
+        val items=(1..163).map{Track("Track $it","content://media/$it")}
+        val target="content://local/tree/folder"
+        val failed=QueueSnapshot(tracks=items,target=AudioConversionPolicy.Format.MP3,
+            destinationKey="true:$target",running=true,validating=true,validationTotal=163)
+            .batchFailure("Failed").copy(running=false,validating=false)
+        assertTrue(failed.batchFailed)
+        assertFalse(failed.cancelled)
+        assertTrue(failed.results.isEmpty())
+        assertEquals(163,failed.tracks.size)
+        assertEquals(0,BatchProgress.from(failed).processed)
+        assertTrue(items.all{failed.phase(it)==QueuePhase.STOPPED})
+        assertTrue(failed.hasWorkFor(target,true,cleanup=true))
+        assertTrue(failed.batchCancellation().cancelled)
+        assertFalse(failed.batchCancellation().batchFailed)
+    }
+    @Test fun failureAndRetryPreserveCompletedAndAlreadyRemovedOriginals(){
+        val completed=LocalAudioConverter.Result(first,LocalAudioConverter.State.ALREADY_CONVERTED,
+            "Artist/Album/copy.mp3",cleanupRequested=true,originalRemoved=true,cleanupEligible=true)
+        val failed=selected.copy(results=mapOf(first.localUri to completed)).batchFailure("Failed")
+        assertEquals(QueuePhase.DUPLICATE,failed.phase(first))
+        assertEquals(QueuePhase.STOPPED,failed.phase(second))
+        assertTrue(completeFor(failed.results[first.localUri],cleanup=true))
+        assertFalse(completeFor(failed.results[second.localUri],cleanup=true))
+    }
     @Test fun destinationDuplicatesAreTerminalButNotReportedAsNewConversions() {
         val target = "content://local/tree/folder"
         val duplicate = LocalAudioConverter.Result(first, LocalAudioConverter.State.ALREADY_CONVERTED, "Artist/Album/renamed.flac")

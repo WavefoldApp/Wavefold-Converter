@@ -225,7 +225,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     }
     val progressCache = remember { BatchProgress.Companion.Cache() }
     val batch = progressCache.from(s)
-    val groups = remember(s.tracks, s.results, s.running, s.cancelled, s.error) {
+    val groups = remember(s.tracks, s.results, s.running, s.cancelled, s.batchFailed, s.error) {
         s.tracks.groupBy {
             when (s.phase(it)) {
                 QueuePhase.SAVED -> 1

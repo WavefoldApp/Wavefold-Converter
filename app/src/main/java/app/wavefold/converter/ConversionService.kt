@@ -82,7 +82,7 @@ class ConversionService : Service() {
             lastNotice = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
             releaseTree(request)
-            ConversionSession.update { it.copy(running = false, pauseRequested = false, paused = false, validating = false, error = getString(R.string.failed)) }
+            ConversionSession.update { it.batchFailure(getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false, validating = false) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -134,9 +134,14 @@ class ConversionService : Service() {
                             })
                     } })
             } catch (_: CancellationException) {
-                ConversionSession.update { it.copy(cancelled = true) }
-            } catch (_: Exception) {
-                ConversionSession.update { it.copy(error = getString(R.string.failed), cancelled = true) }
+                // A lifecycle or platform interruption is not a user cancellation.
+                ConversionSession.update { if(cancelRequested || ConversionSession.cancelPending) it.batchCancellation()
+                    else it.batchFailure(getString(R.string.failed)) }
+            } catch (e: Exception) {
+                // Keep diagnostics actionable without logging file paths, tags or audio data.
+                val state=ConversionSession.state.value
+                android.util.Log.e("WavefoldConverter", "Batch failed: ${e.javaClass.simpleName}; validating=${state.validating}; validated=${state.validated}")
+                ConversionSession.update { it.batchFailure(getString(R.string.failed)) }
             } finally {
                 if (lock?.isHeld == true) lock.release()
                 releaseTree(request)
@@ -151,7 +156,7 @@ class ConversionService : Service() {
                 stopSelf()
             }
         }
-        ConversionSession.cancel = { job?.cancel() }
+        ConversionSession.cancel = { cancelRequested=true; job?.cancel() }
         ConversionSession.pauseChanged = { refreshNotice(true) }
         job?.start()
         return START_NOT_STICKY
