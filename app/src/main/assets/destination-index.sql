@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS files (
 );
 CREATE INDEX IF NOT EXISTS files_title ON files(title,rid);
 CREATE INDEX IF NOT EXISTS files_parent_title ON files(parent_id,title,rid);
-CREATE INDEX IF NOT EXISTS files_duration ON files(generation,duration,rid);
+DROP INDEX IF EXISTS files_duration;
+CREATE INDEX IF NOT EXISTS files_duration_channels ON files(generation,channels,duration,rid);
 CREATE INDEX IF NOT EXISTS files_pending ON files(generation,status,rid);
 CREATE TABLE IF NOT EXISTS folders (doc_id TEXT PRIMARY KEY, path TEXT NOT NULL, rank INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS folders_pending ON folders(done,rank DESC,doc_id);
@@ -33,3 +34,18 @@ CREATE TABLE IF NOT EXISTS source_receipts (
 );
 CREATE INDEX IF NOT EXISTS source_receipts_key ON source_receipts(source_key,touched DESC,dest_id);
 CREATE INDEX IF NOT EXISTS source_receipts_touched ON source_receipts(touched DESC,source_key,dest_id);
+
+-- Lossless, versioned PCM prefixes are rejection hints, never duplicate verdicts.
+-- Bound storage to at most 1536 records (56 MiB before SQLite overhead).
+CREATE TABLE IF NOT EXISTS audio_prefixes (
+    doc_id TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL,
+    version INTEGER NOT NULL, channels INTEGER NOT NULL, payload BLOB NOT NULL, touched INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audio_prefixes_touched ON audio_prefixes(touched DESC,doc_id);
+
+-- Memoize a safe prefix rejection, keyed by exact source prefix hash and live destination stamp.
+CREATE TABLE IF NOT EXISTS prefix_rejections (
+    source_hash TEXT NOT NULL, doc_id TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL,
+    version INTEGER NOT NULL, touched INTEGER NOT NULL, PRIMARY KEY(source_hash,doc_id)
+);
+CREATE INDEX IF NOT EXISTS prefix_rejections_touched ON prefix_rejections(touched DESC,source_hash,doc_id);

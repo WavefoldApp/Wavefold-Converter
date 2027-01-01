@@ -85,6 +85,37 @@ class DestinationIndexTest(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM source_receipts").fetchone()[0],25000)
         conn.close()
 
+    def test_persistent_prefix_cache_and_rejections_are_versioned_stamp_bound_and_bounded(self):
+        conn=sqlite3.connect(":memory:")
+        conn.executescript(SCHEMA)
+        conn.execute("INSERT INTO audio_prefixes VALUES('a',100,20,1,2,X'010203',1)")
+        self.assertEqual(conn.execute(query("PREFIX_LOOKUP"),("a",100,20)).fetchone(),(1,2,b"\x01\x02\x03"))
+        for size,modified in ((101,20),(100,21),(100,0)):
+            self.assertIsNone(conn.execute(query("PREFIX_LOOKUP"),("a",size,modified)).fetchone())
+        conn.executemany("INSERT INTO audio_prefixes VALUES(?,100,20,1,2,X'00',?)",((f"d{i}",i+2) for i in range(1600)))
+        conn.execute(query("PRUNE_PREFIXES"))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM audio_prefixes").fetchone()[0],1536)
+        self.assertIsNone(conn.execute(query("PREFIX_LOOKUP"),("a",100,20)).fetchone())
+        conn.execute("INSERT INTO prefix_rejections VALUES('hash','a',100,20,1,1)")
+        self.assertTrue(conn.execute(query("REJECTION_LOOKUP"),("hash","a",100,20,1)).fetchone())
+        for key,size,modified,version in (("other",100,20,1),("hash",101,20,1),("hash",100,21,1),("hash",100,20,2)):
+            self.assertIsNone(conn.execute(query("REJECTION_LOOKUP"),(key,"a",size,modified,version)).fetchone())
+        conn.executemany("INSERT INTO prefix_rejections VALUES('hash',?,100,20,1,?)",((f"d{i}",i+2) for i in range(101000)))
+        conn.execute(query("PRUNE_REJECTIONS"))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM prefix_rejections").fetchone()[0],100000)
+        self.assertIsNone(conn.execute(query("REJECTION_LOOKUP"),("hash","a",100,20,1)).fetchone())
+        conn.close()
+
+    def test_multi_directory_frontier_is_ranked_bounded_and_marks_each_done(self):
+        db=sqlite3.connect(":memory:")
+        db.executescript(SCHEMA)
+        db.executemany("INSERT INTO folders(doc_id,path,rank,done) VALUES(?,?,?,?)",
+            (("root","/",0,1),("a","A/",1,0),("b","B/",8,0),("c","C/",5,0),("d","D/",3,0)))
+        self.assertEqual([r[0] for r in db.execute(query("NEXT_DIRECTORIES"),(3,))],["b","c","d"])
+        db.execute("UPDATE folders SET done=1 WHERE doc_id='b'")
+        self.assertEqual([r[0] for r in db.execute(query("NEXT_DIRECTORIES"),(3,))],["c","d","a"])
+        db.close()
+
     def test_one_million_tracks_bounded_pages_and_indexed_duration(self):
         with tempfile.TemporaryDirectory() as folder:
             path=pathlib.Path(folder)/"catalog.db"

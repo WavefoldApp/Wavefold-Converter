@@ -221,7 +221,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         }
         ConversionSession.cancelPending = false
         ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
-        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null,
+        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, error = null, current = null, activeProgress = emptyMap(),
             destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { completeFor(it,cleanupVerifiedFlac) }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {

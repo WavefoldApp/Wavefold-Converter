@@ -63,6 +63,7 @@ internal object LocalAudioConverter {
         val folder = File(context.cacheDir, "audio-conversion")
         var temp: File? = null
         var batchIndex: DestinationDuplicates? = null
+        val timing=BatchTiming()
         try {
             val warmGeneration=DestinationIndexWarmup.stopAndAwait(tree,target)
             require(available(context)) { "Audio converter unavailable on this device" }
@@ -75,7 +76,8 @@ internal object LocalAudioConverter {
             val batchDir = java.nio.file.Files.createTempDirectory(folder.toPath(), "job-").toFile()
             temp = batchDir
             val tracks = songs.distinctBy { it.localUri }
-            // One reusable buffer for the serial batch, avoiding per-track large allocations.
+            // Destination writes and catalog decisions stay serial; only independent,
+            // already validated encoder jobs may use two private staging directories.
             val copyBuffer = ByteArray(512 * 1024)
             val duplicates = DestinationDuplicates(context, destination, target, batchDir, warmGeneration, organizeLibrary).also { batchIndex = it }
             // Validate every selected track against a shared destination generation. No
@@ -110,12 +112,39 @@ internal object LocalAudioConverter {
                 catch (e: LibraryOutput.Collision) { failed(Result(song, State.DESTINATION_CONFLICT, output = e.path)) }
                 catch (e: Exception) { failed(Result(song, State.FAILED, reason = e.localizedMessage?.take(240))) }
 
+            suspend fun preflight(index:Int,song:Track,prepared:Prepared):Prepared? {
+                if(!claim(index,song))return null
+                val validation=timing.measure(BatchTiming.Stage.VALIDATION) {
+                    attempt<Validation>(song,{Validation.Finished(it)}) {
+                        val unchanged=prepared.stamp!=null && LocalDocuments.stamp(context,prepared.uri)==prepared.stamp
+                        val current=if(unchanged)Validation.Ready(prepared) else validateOne(context,song,target,duplicates,
+                            organizeLibrary,cleanupVerifiedFlac,onChecked={count->report(index,song,count=count)})
+                        when(current){
+                            is Validation.Finished->current
+                            is Validation.Ready->{
+                                val p=current.prepared
+                                val duplicate=if(unchanged)checkExisting(context,song,p,target,duplicates,cleanupVerifiedFlac,
+                                    newOnly=true,onChecked={count->report(index,song,count=count)})else null
+                                if(duplicate==null)current else Validation.Finished(duplicate)
+                            }
+                        }
+                    }
+                }
+                return when(validation){
+                    is Validation.Ready->validation.prepared
+                    is Validation.Finished->{publish(index,validation.result);null}
+                }
+            }
+            fun input(p:Prepared)=AdaptiveConversionPolicy.Input(p.audio.durationUs,p.audio.channels,p.audio.sampleRate,
+                p.size,p.stamp!=null,p.sourceKey)
             runBatchPhases(tracks,
                 validate = { index, song ->
                     if (!claim(index, song)) null else {
                         val validation = attempt<Validation>(song, { Validation.Finished(it) }) {
-                            validateOne(context, song, target, duplicates, organizeLibrary, cleanupVerifiedFlac,
-                                onChecked = { count -> report(index, song, count = count) })
+                            timing.measure(BatchTiming.Stage.VALIDATION) {
+                                validateOne(context, song, target, duplicates, organizeLibrary, cleanupVerifiedFlac,
+                                    onChecked = { count -> report(index, song, count = count) })
+                            }
                         }
                         when (validation) {
                             is Validation.Ready -> validation.prepared
@@ -123,36 +152,82 @@ internal object LocalAudioConverter {
                         }
                     }
                 },
-                convert = { index, song, prepared ->
-                    if (claim(index, song)) {
-                        val result = attempt(song, { it }) {
-                            // No old destination rows need to be matched twice for an unchanged
-                            // source. Revalidate changed/unreliably stamped sources conservatively.
-                            val unchanged = prepared.stamp != null && LocalDocuments.stamp(context, prepared.uri) == prepared.stamp
-                            val current = if (unchanged) Validation.Ready(prepared) else validateOne(context, song, target, duplicates, organizeLibrary,
-                                    cleanupVerifiedFlac, onChecked = { count -> report(index, song, count = count) })
-                            when (current) {
-                                is Validation.Finished -> current.result
-                                is Validation.Ready -> {
-                                    val p = current.prepared
-                                    // Earlier exports in this same batch can make another
-                                    // queued source redundant; compare only these new rows.
-                                    val duplicate = if (unchanged) checkExisting(context, song, p, target, duplicates, cleanupVerifiedFlac,
-                                        newOnly = true, onChecked = { count -> report(index, song, count = count) }) else null
-                                    duplicate ?: convertOne(context, song, target, destination, duplicates, organizeLibrary, batchDir, copyBuffer, p) {
-                                            value -> report(index, song, value, checking = false)
+                convert = { _,_,_ -> error("Batch conversion callback required") },
+                onValidated = onValidated, onValidationFinished = onValidationFinished,
+                convertBatch = { pending ->
+                    suspend fun stages(items:List<Pair<Int,Prepared>>) {
+                        timing.usedWorkers(items.size)
+                        val staged=stageIndependent(items) { (index,prepared) ->
+                            val track=tracks[index]
+                            val lane=File(batchDir,"encode-$index")
+                            val result=attempt<Encoding>(track,{Encoding.Finished(it)}) {
+                                check(lane.mkdirs() || lane.isDirectory)
+                                Encoding.Ready(timing.measure(BatchTiming.Stage.ENCODING) {
+                                    stageOne(context,target,lane,prepared) { value ->
+                                        report(index,track,value,checking=false)
+                                    }
+                                })
+                            }
+                            Triple(index,prepared,result)
+                        }
+                        for((index,prepared,result) in staged){
+                            val track=tracks[index]
+                            // All SAF creation, writes, collision checks and catalog
+                            // updates are serialized, even when both encoders finish together.
+                            val terminal=when(result){
+                                is Encoding.Finished->result.result
+                                is Encoding.Ready->try {
+                                    attempt(track,{it}) {
+                                        timing.measure(BatchTiming.Stage.WRITING){
+                                            exportOne(context,track,target,destination,duplicates,organizeLibrary,
+                                                copyBuffer,prepared,result.staged){value->report(index,track,value,checking=false)}
                                         }
-                                }
+                                    }
+                                } finally { result.staged.output.parentFile?.deleteRecursively() }
+                            }
+                            publish(index,terminal)
+                            File(batchDir,"encode-$index").deleteRecursively()
+                        }
+                    }
+                    var cursor=0
+                    while(cursor<pending.size){
+                        coroutineContext.ensureActive()
+                        val (i,p)=pending[cursor++]
+                        val song=tracks[i]
+                        val first=preflight(i,song,p)?:continue
+                        val group=mutableListOf(i to first)
+                        // Group only clearly distinct recordings, and recheck resource limits
+                        // at every boundary. Pause/remove behavior remains at claims.
+                        if(cursor<pending.size && adaptiveWorkers(context,batchDir)==2){
+                            val (j,next)=pending[cursor]
+                            if(AdaptiveConversionPolicy.independent(input(first),input(next),batchDir.usableSpace)){
+                                cursor++
+                                val second=preflight(j,tracks[j],next)
+                                // If an input changed since first validation, do not overlap
+                                // it with a possible duplicate. Process it after the first.
+                                if(second!=null)group.add(j to second)
                             }
                         }
-                        publish(index, result)
+                        // A changed second input may now be a candidate of the first.
+                        // Serial export/recheck prevents redundant encoding in that case.
+                        if(group.size==2 && (adaptiveWorkers(context,batchDir)<2 ||
+                            !AdaptiveConversionPolicy.independent(input(group[0].second),input(group[1].second),batchDir.usableSpace))){
+                            stages(listOf(group[0]))
+                            val (j,q)=group[1]
+                            beforeTrack()
+                            coroutineContext.ensureActive()
+                            val duplicate=attempt<Result?>(tracks[j],{it}) {
+                                checkExisting(context,tracks[j],q,target,duplicates,cleanupVerifiedFlac,newOnly=true,onChecked={})
+                            }
+                            if(duplicate!=null)publish(j,duplicate) else stages(listOf(group[1]))
+                        } else stages(group)
                     }
-                },
-                onValidated = onValidated, onValidationFinished = onValidationFinished)
+                })
 
         } finally {
             // Even a failed cache close must not permanently lock future conversions.
             try {
+                runCatching { android.util.Log.i("WavefoldConverterPerf",timing.summary()+" "+(batchIndex?.timingSummary()?:"")) }
                 runCatching { batchIndex?.saveCache() }
                 temp?.deleteRecursively()
             } finally { serial.unlock() }
@@ -201,26 +276,34 @@ internal object LocalAudioConverter {
             cleanupEligible = !duplicate.sameDocument && audio.format == AudioConversionPolicy.Format.FLAC && target == AudioConversionPolicy.Format.MP3)
     }
 
-    private suspend fun convertOne(
-        context: Context, song: Track, target: AudioConversionPolicy.Format, destination: LibraryOutput,
-        duplicates: DestinationDuplicates, organizeLibrary: Boolean, dir: File, copyBuffer: ByteArray,
-        prepared: Prepared, progress: suspend (Float) -> Unit,
-    ): Result {
+    private data class StagedOutput(val output:File,val original:Metadata,val audio:Audio)
+    private sealed interface Encoding {
+        data class Ready(val staged:StagedOutput):Encoding
+        data class Finished(val result:Result):Encoding
+    }
+    private fun adaptiveWorkers(context:Context,dir:File):Int = runCatching {
+        val am=context.getSystemService(android.app.ActivityManager::class.java)
+        val mem=android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+        val power=context.getSystemService(android.os.PowerManager::class.java)
+        val thermal=if(android.os.Build.VERSION.SDK_INT>=29)power.currentThermalStatus else 0
+        AdaptiveConversionPolicy.workers(AdaptiveConversionPolicy.Resources(Runtime.getRuntime().availableProcessors(),
+            mem.totalMem,mem.availMem,dir.usableSpace,mem.lowMemory||am.isLowRamDevice,power.isPowerSaveMode,thermal))
+    }.getOrDefault(1)
+
+    /** Private stage: no destination writes, no shared buffer, no SQLite or collision state. */
+    private suspend fun stageOne(context:Context,target:AudioConversionPolicy.Format,dir:File,
+                                 prepared:Prepared,progress:suspend(Float)->Unit):StagedOutput {
         val uri=prepared.uri
-        val name=prepared.name
         val audio=prepared.audio
-        val cr = context.contentResolver
-        val stagedSource = File(dir, "source")
-        val output = File(dir, "result.${target.extension}")
-        val log = File(dir, "progress.log")
-        var created: Uri? = null
-        var committed = false
+        val cr=context.contentResolver
+        val copyBuffer=ByteArray(512*1024)
+        val stagedSource=File(dir,"source")
+        val output=File(dir,"result.${target.extension}")
+        val log=File(dir,"progress.log")
+        var success=false
         try {
-            fun plan(tags: Metadata): LibraryOutput.Plan = destination.plan(
-                destination.folder(organizeLibrary, tags.albumArtist, tags.artist, tags.album),
-                LibraryPathPolicy.exportName(organizeLibrary,name,tags.title,tags.track,target),target,duplicates::indexedCollision)
-            var planned: LibraryOutput.Plan? = null
             require(dir.usableSpace > RESERVE_BYTES) { "Not enough free storage" }
+            check(prepared.stamp==null || LocalDocuments.stamp(context,uri)==prepared.stamp) { "Source changed before conversion" }
             coroutineContext.ensureActive()
             progress(0f)
 
@@ -235,7 +318,6 @@ internal object LocalAudioConverter {
                     val direct = File("/proc/${android.os.Process.myPid()}/fd/${descriptor.fd}")
                     val directMetadata = runCatching { metadata(direct) }.getOrNull()
                     if (directMetadata != null) {
-                        planned = plan(directMetadata)
                         coroutineContext.ensureActive()
                         // A blocked /proc path typically exits before writing even a header. Retry
                         // only an early failure; storage errors, cancellation and mid-encode errors
@@ -263,7 +345,6 @@ internal object LocalAudioConverter {
                 if (size > 0) check(stagedSource.length() == size) { "Incomplete source copy" }
                 coroutineContext.ensureActive()
                 original = metadata(stagedSource)
-                planned = plan(original)
                 if (audio.format == target) {
                     check(stagedSource.renameTo(output)) { "Cannot prepare unchanged audio" }
                 } else {
@@ -287,7 +368,30 @@ internal object LocalAudioConverter {
                 (originalMetadata.coverDigest != null && !originalMetadata.coverDigest.contentEquals(convertedTags.coverDigest)))
                 error("Output could not preserve metadata or cover")
             coroutineContext.ensureActive()
-            val (newUri, relativeName) = destination.create(requireNotNull(planned), target, uri)
+            success=true
+            return StagedOutput(output,originalMetadata,converted)
+        } finally {
+            stagedSource.delete();log.delete()
+            if(!success)output.delete()
+        }
+    }
+
+    /** Serial export from an independently validated stage. */
+    private suspend fun exportOne(context:Context,song:Track,target:AudioConversionPolicy.Format,
+                                  destination:LibraryOutput,duplicates:DestinationDuplicates,organizeLibrary:Boolean,
+                                  copyBuffer:ByteArray,prepared:Prepared,staged:StagedOutput,progress:suspend(Float)->Unit):Result {
+        val uri=prepared.uri
+        val cr=context.contentResolver
+        val output=staged.output
+        val converted=staged.audio
+        val tags=staged.original
+        var created:Uri?=null
+        var committed=false
+        try {
+            check(prepared.stamp==null || LocalDocuments.stamp(context,uri)==prepared.stamp) {"Source changed before export"}
+            val planned=destination.plan(destination.folder(organizeLibrary,tags.albumArtist,tags.artist,tags.album),
+                LibraryPathPolicy.exportName(organizeLibrary,prepared.name,tags.title,tags.track,target),target,duplicates::indexedCollision)
+            val (newUri, relativeName) = destination.create(planned, target, uri)
             created = newUri
             val outputSize = output.length()
             progress(0.95f)
@@ -322,13 +426,12 @@ internal object LocalAudioConverter {
                 ExportIntegrity.durationMatches(converted.durationUs,persisted.durationUs)) { "Exported audio differs from converted file" }
             committed = true
             duplicates.added(newUri, relativeName, LocalAudioFingerprint.Info(persisted.format, persisted.channels, persisted.durationUs),
-                requireNotNull(planned).folder.uri,uri,prepared.sourceKey)
+                planned.folder.uri,uri,prepared.sourceKey)
             return Result(song, State.SAVED, relativeName)
         } finally {
             if (!committed) created?.takeUnless { destination.sameDocument(uri,it) }?.let {
                 if (runCatching { DocumentsContract.deleteDocument(cr, it) }.getOrDefault(false)) destination.forget(it)
             }
-            stagedSource.delete(); output.delete(); log.delete()
         }
     }
 
@@ -385,6 +488,17 @@ internal object LocalAudioConverter {
         var copied = 0L
         var nextStorageCheck = 0L
         var lastReport = System.nanoTime()
+        // Direct kernel-assisted copying when both descriptors are actual file streams.
+        // Pipe-backed SAF providers and unsupported transferTo fall back to the existing
+        // checked copy loop. A mid-transfer exception is never retried as a partial write.
+        if(storage==null && input is java.io.FileInputStream && output is java.io.FileOutputStream) {
+            copied=FileTransfer.direct(input.channel,output.channel){count->
+                val now=System.nanoTime()
+                if(onBytes!=null && now-lastReport>=TimeUnit.MILLISECONDS.toNanos(125)){
+                    lastReport=now;onBytes(count)
+                }
+            }
+        }
         while (true) {
             coroutineContext.ensureActive()
             if (storage != null && copied >= nextStorageCheck) {

@@ -10,6 +10,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.channels.Channel
 
 /** Disk-backed destination inventory. Only a small page of candidates exists in RAM. */
 internal class DestinationDuplicates(
@@ -28,6 +31,13 @@ internal class DestinationDuplicates(
     private val legacyFile=File(context.cacheDir,"destination-audio-index.v1")
     private val legacy by lazy { if(legacyFile.isFile) DestinationInfoCache(legacyFile) else null }
     private var inventoryComplete=false
+    private var scannedFiles=0L
+    private var scannedFolders=0L
+    private var prefixHits=0L
+    private var rejectionHits=0L
+    private var prefixDecodes=0L
+    private var fullDecodes=0L
+    fun timingSummary()="scanned_files=$scannedFiles scanned_folders=$scannedFolders prefix_cache_hits=$prefixHits rejection_hits=$rejectionHits prefix_decodes=$prefixDecodes full_decodes=$fullDecodes"
     private var closed=false
     private data class CachedPrefix(val stamp:LocalDocuments.Stamp,val prefix:AudioFingerprint.Prefix)
     private val prefixes=ValidationCache<String,CachedPrefix>(8*1024*1024){it.prefix.bytes+128}
@@ -63,10 +73,59 @@ internal class DestinationDuplicates(
         destination.scanFolder(catalog.folder(folder),target,{ctx.ensureActive()}) { files,folders ->
             if(!named && hints.titleKeys.isNotEmpty())named=files.any { DestinationSearchHints.normalizedTitle(it.path.substringAfterLast('/')) in hints.titleKeys }
             catalog.discover(folder.id,files,folders,hints)
+            scannedFiles+=files.size
             onFound(files.size)
         }
         catalog.completeDirectory(folder.id)
+        scannedFolders++
         return Scanned(folder,named)
+    }
+
+    private sealed interface ScanEvent {
+        data class Page(val folder:DestinationCatalog.Directory,val files:List<LibraryOutput.Existing>,
+                        val folders:List<DestinationCatalog.Directory>):ScanEvent
+        data class Done(val folder:DestinationCatalog.Directory):ScanEvent
+    }
+
+    /** Parallel provider enumeration, one serialized SQL writer. At most three open
+     * cursors and two queued pages: no library-sized list, no cross-thread DB state.
+     * A directory becomes done only after every one of its pages was committed. */
+    private suspend fun scanBatch(hints:DestinationSearchHints,onFound:suspend(Int)->Unit={}):List<Scanned> = coroutineScope {
+        val limit=if(Runtime.getRuntime().availableProcessors()>=4)3 else 2
+        val dirs=catalog.nextDirectories(limit)
+        if(dirs.isEmpty())return@coroutineScope emptyList()
+        val events=Channel<ScanEvent>(capacity=2)
+        val jobs=dirs.map { folder->
+            val providerFolder=catalog.folder(folder)
+            launch(Dispatchers.IO) {
+                val ctx=coroutineContext
+                destination.scanFolder(providerFolder,target,{ctx.ensureActive()}) { files,folders->
+                    events.send(ScanEvent.Page(folder,files.toList(),folders.toList()))
+                }
+                events.send(ScanEvent.Done(folder))
+            }
+        }
+        launch { jobs.joinAll();events.close() }
+        val named=HashSet<String>()
+        val scanned=ArrayList<Scanned>(dirs.size)
+        try {
+            for(event in events)when(event){
+                is ScanEvent.Page->{
+                    if(event.folder.id !in named && hints.titleKeys.isNotEmpty() &&
+                        event.files.any{DestinationSearchHints.normalizedTitle(it.path.substringAfterLast('/')) in hints.titleKeys})
+                        named.add(event.folder.id)
+                    catalog.discover(event.folder.id,event.files,event.folders,hints)
+                    scannedFiles+=event.files.size
+                    onFound(event.files.size)
+                }
+                is ScanEvent.Done->{
+                    catalog.completeDirectory(event.folder.id)
+                    scannedFolders++
+                    scanned.add(Scanned(event.folder,event.folder.id in named))
+                }
+            }
+        }finally{events.cancel()}
+        scanned
     }
 
     private fun finishInventory() {
@@ -83,25 +142,40 @@ internal class DestinationDuplicates(
         var decoded:AudioFingerprint.Signature?=null
         var sourcePrefix:AudioFingerprint.PreparedPrefix?=null
         var prefixAttempted=false
+        var sourcePrefixKey:String?=null
         suspend fun getSourcePrefix():AudioFingerprint.PreparedPrefix? {
             if(!prefixAttempted) {
                 prefixAttempted=true
-                val input=decoded?.let(AudioFingerprint::readPrefix) ?: LocalAudioFingerprint.prefix(context,source)
+                val input=decoded?.let(AudioFingerprint::readPrefix) ?: run {
+                    prefixDecodes++
+                    LocalAudioFingerprint.prefix(context,source)
+                }
                 sourcePrefix=input?.let { AudioFingerprint.PreparedPrefix(it) }
+                sourcePrefixKey=sourcePrefix?.let(PrefixStorage::key)
             }
             return sourcePrefix
         }
-        suspend fun candidatePrefix(candidate:LibraryOutput.Existing):AudioFingerprint.Prefix? {
+        suspend fun candidatePrefix(candidate:LibraryOutput.Existing,before:LocalDocuments.Stamp?):AudioFingerprint.Prefix? {
             val key=candidate.uri.toString()
             val cached=prefixes[key]
-            // Only cached negatives for a reliable current stamp. Positive candidates
-            // always reopen and decode full audio regardless of this cache.
-            if(cached!=null && LocalDocuments.stamp(context,candidate.uri)==cached.stamp)return cached.prefix
+            // Read a live stamp before trusting either cache. A match still reopens and
+            // fully decodes both recordings; this only avoids repeated prefix decoding.
+            if(cached!=null && before==cached.stamp){prefixHits++;return cached.prefix}
             prefixes.remove(key)
-            val before=candidate.stamp
+            val id=DocumentsContract.getDocumentId(candidate.uri)
+            if(before!=null) {
+                catalog.savedPrefix(id,before)?.let {
+                    prefixHits++
+                    prefixes.put(key,CachedPrefix(before,it))
+                    return it
+                }
+            }
+            prefixDecodes++
             val prefix=LocalAudioFingerprint.prefix(context,candidate.uri)
-            if(prefix!=null && before!=null && LocalDocuments.stamp(context,candidate.uri)==before)
+            if(prefix!=null && before!=null && LocalDocuments.stamp(context,candidate.uri)==before) {
                 prefixes.put(key,CachedPrefix(before,prefix))
+                catalog.rememberPrefix(id,before,prefix)
+            }
             return prefix
         }
         var decodeAttempted=false
@@ -141,9 +215,19 @@ internal class DestinationDuplicates(
             if(!preferName && info.format!=target) {
                 val inputPrefix=getSourcePrefix()
                 if(inputPrefix!=null) {
-                    val otherPrefix=candidatePrefix(candidate)
+                    val stamp=LocalDocuments.stamp(context,candidate.uri)
+                    val id=DocumentsContract.getDocumentId(candidate.uri)
+                    val sourceHash=sourcePrefixKey
+                    if(stamp!=null && sourceHash!=null && catalog.rejected(sourceHash,id,stamp)) {
+                        rejectionHits++
+                        if(current)compared.put(row.rid,Unit)
+                        return null
+                    }
+                    val otherPrefix=candidatePrefix(candidate,stamp)
                     if(otherPrefix!=null && !AudioFingerprint.prefixCompatible(inputPrefix,otherPrefix){ctx.ensureActive()}) {
                         if(current)compared.put(row.rid,Unit)
+                        if(stamp!=null && sourceHash!=null && LocalDocuments.stamp(context,candidate.uri)==stamp)
+                            catalog.rememberRejection(sourceHash,id,stamp)
                         return null
                     }
                 }
@@ -164,9 +248,10 @@ internal class DestinationDuplicates(
                 if(hash!=null && otherHash!=null && hash.contentEquals(otherHash))
                     return remember(Match(candidate.path,false,candidate.uri))
             }
-            if(!decodeAttempted){decoded=LocalAudioFingerprint.decode(context,source,sourcePcm);decodeAttempted=true}
+            if(!decodeAttempted){fullDecodes++;decoded=LocalAudioFingerprint.decode(context,source,sourcePcm);decodeAttempted=true}
             val input=decoded?:return null
             val before=LocalDocuments.stamp(context,candidate.uri)
+            fullDecodes++
             val other=LocalAudioFingerprint.decode(context,candidate.uri,destPcm,comparePrefix=input)?:return null
             try {
                 if(AudioFingerprint.matches(input,other){ctx.ensureActive()})
@@ -252,9 +337,9 @@ internal class DestinationDuplicates(
             if(!inventoryComplete && preferOrganized)directFiles(destination.root)?.let{return it}
             // Inventory refresh is lazy, scoped, and paginated; do not rewalk after a full scan.
             while(!inventoryComplete){
-                val folder=scanOne(hints,onFound=::report)
-                if(folder==null){finishInventory();break}
-                if(folder.titleMatch)named(folder.folder.id)?.let{return it}
+                val folders=scanBatch(hints,::report)
+                if(folders.isEmpty()){finishInventory();break}
+                for(folder in folders)if(folder.titleMatch)named(folder.folder.id)?.let{return it}
             }
             // Retry receipt stamps after the refreshed inventory can see moved files.
             receiptMatch(true)?.let{return it}
@@ -292,7 +377,7 @@ internal class DestinationDuplicates(
             // every song header in the first few folders.
             while(true){
                 coroutineContext.ensureActive()
-                scanOne(hints)?:break
+                if(scanBatch(hints).isEmpty())break
             }
             finishInventory()
             while(true){

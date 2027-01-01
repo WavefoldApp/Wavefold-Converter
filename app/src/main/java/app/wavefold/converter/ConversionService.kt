@@ -98,23 +98,21 @@ class ConversionService : Service() {
                 wakeLock.acquire(6L * 60 * 60 * 1000)
                 LocalAudioConverter.convert(this@ConversionService, request.tracks, request.format, request.tree,
                     onProgress = { p -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(current = BatchProgress.acceptProgress(it, p)) }
+                        ConversionSession.update { BatchProgress.record(it,p) }
                         refreshNotice()
                     } },
                     onResult = { r -> withContext(Dispatchers.Main.immediate) {
                         ConversionSession.update {
-                            it.copy(results = it.results + (r.song.localUri to r),
-                                current = it.current.takeUnless { progress -> progress?.song?.localUri == r.song.localUri })
+                            BatchProgress.retire(it.copy(results = it.results + (r.song.localUri to r)),r.song)
                         }
                         refreshNotice(true)
                     } },
                     onValidated = { index, track -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(validated = index + 1,
-                            current = it.current.takeUnless { p -> p?.song?.localUri == track.localUri }) }
+                        ConversionSession.update { BatchProgress.retire(it.copy(validated = index + 1),track) }
                         refreshNotice()
                     } },
                     onValidationFinished = { withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(validating = false, current = null) }
+                        ConversionSession.update { it.copy(validating = false, current = null, activeProgress = emptyMap()) }
                         refreshNotice(true)
                     } },
                     organizeLibrary = request.organizeLibrary,
@@ -142,7 +140,7 @@ class ConversionService : Service() {
                 ConversionSession.cancel = null
                 ConversionSession.pauseChanged = null
                 ConversionSession.cancelPending = false
-                ConversionSession.update { it.copy(running = false, current = null, pauseRequested = false, paused = false, validating = false) }
+                ConversionSession.update { it.copy(running = false, current = null, activeProgress = emptyMap(), pauseRequested = false, paused = false, validating = false) }
                 pendingNotice?.cancel()
                 pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)

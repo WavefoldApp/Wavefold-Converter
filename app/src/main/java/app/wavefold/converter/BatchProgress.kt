@@ -3,7 +3,7 @@ package app.wavefold.converter
 /**
  * One progress model shared by the converter UI, the foreground notification and the final
  * summary. A processed item is a terminal result (whether it was saved, skipped or failed).
- * The active item can contribute at most one item to the total, and never contributes after
+ * Each active item contributes at most one item to the total, and never contributes after
  * its result has been published. An unfinished batch is never presented as 100%.
  *
  * QueueSnapshot.tracks contains unique local URIs; the session preserves that invariant while
@@ -52,7 +52,13 @@ internal data class BatchProgress(
                         if (result.state == LocalAudioConverter.State.SAVED) saved++
                     }
                 }
-                val current = snapshot.current.takeIf { snapshot.running }
+                val progresses=if(snapshot.running) {
+                    if(snapshot.activeProgress.isNotEmpty())snapshot.activeProgress.values
+                    else listOfNotNull(snapshot.current)
+                } else emptyList()
+                val live=progresses.filter{it.song.localUri in byUri && it.song.localUri !in snapshot.results}
+                val current=live.minByOrNull{it.index}
+                val inFlight=live.sumOf{sanitize(it.fraction).toDouble()}
                 val active = current?.song?.localUri?.let {
                     if (it in snapshot.results) null else byUri[it]
                 }
@@ -61,7 +67,7 @@ internal data class BatchProgress(
                 val fraction = when {
                     total == 0 -> 0f
                     processed == total -> 1f
-                    else -> ((processed.toDouble() + activeFraction.toDouble()) / total)
+                    else -> ((processed.toDouble() + inFlight) / total)
                         .toFloat().coerceIn(0f, Float.fromBits(0x3f7fffff))
                 }
                 return BatchProgress(total, processed, saved, active, activeFraction, fraction)
@@ -75,9 +81,20 @@ internal data class BatchProgress(
         fun acceptProgress(snapshot: QueueSnapshot, incoming: LocalAudioConverter.Progress): LocalAudioConverter.Progress? {
             if (!snapshot.running || snapshot.results.containsKey(incoming.song.localUri) ||
                 !QueueMembership.contains(snapshot.tracks,incoming.song.localUri)) return snapshot.current
-            val previous = snapshot.current
+            val previous = snapshot.progressFor(incoming.song)
             val prior = if (previous?.song?.localUri == incoming.song.localUri) sanitize(previous.fraction) else 0f
             return incoming.copy(fraction = maxOf(prior, sanitize(incoming.fraction)))
+        }
+
+        fun record(snapshot:QueueSnapshot,incoming:LocalAudioConverter.Progress):QueueSnapshot {
+            if(!snapshot.running || incoming.song.localUri in snapshot.results || !QueueMembership.contains(snapshot.tracks,incoming.song.localUri))return snapshot
+            val progress=acceptProgress(snapshot,incoming)?:return snapshot
+            val active=snapshot.activeProgress+ (incoming.song.localUri to progress)
+            return snapshot.copy(activeProgress=active,current=active.values.minByOrNull{it.index})
+        }
+        fun retire(snapshot:QueueSnapshot,track:Track):QueueSnapshot {
+            val active=snapshot.activeProgress-track.localUri
+            return snapshot.copy(activeProgress=active,current=active.values.minByOrNull{it.index})
         }
 
         private fun sanitize(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f

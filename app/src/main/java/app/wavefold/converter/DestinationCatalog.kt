@@ -27,6 +27,10 @@ internal class DestinationCatalog(
     val generation: Long
     private var hintsSincePrune=0
     private var receiptsSincePrune=0
+    private var prefixWrites=0
+    private var rejectionWrites=0
+    private data class RejectionKey(val hash:String,val id:String)
+    private val pendingRejections=LinkedHashMap<RejectionKey,LocalDocuments.Stamp>()
 
     init {
         val folder=File(context.cacheDir,"destination-index")
@@ -66,6 +70,8 @@ internal class DestinationCatalog(
                 // the current recording is independently verified before cleanup.
                 opened.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)")
                 opened.execSQL(PRUNE_RECEIPTS)
+                opened.execSQL(PRUNE_PREFIXES)
+                opened.execSQL(PRUNE_REJECTIONS)
                 opened.setTransactionSuccessful()
             } finally { opened.endTransaction() }
             db=opened
@@ -121,6 +127,9 @@ internal class DestinationCatalog(
     fun nextDirectory(): Directory? = db.rawQuery(NEXT_DIRECTORY,null).use { c ->
         if(c.moveToFirst()) Directory(c.getString(0),c.getString(1)) else null
     }
+    fun nextDirectories(limit:Int):List<Directory> = db.rawQuery(NEXT_DIRECTORIES,arrayOf(limit.coerceIn(1,3).toString())).use { c ->
+        buildList{while(c.moveToNext())add(Directory(c.getString(0),c.getString(1)))}
+    }
     fun folder(directory: Directory)=LibraryOutput.Folder(DocumentsContract.buildDocumentUriUsingTree(tree,directory.id),directory.path)
     fun completeDirectory(id: String) { db.execSQL("UPDATE folders SET done=1 WHERE doc_id=?",arrayOf(id)) }
     fun completeScan() { db.execSQL("DELETE FROM files WHERE generation<>?",arrayOf(generation)) }
@@ -150,6 +159,53 @@ internal class DestinationCatalog(
             arrayOf<Any>(key,DocumentsContract.getDocumentId(dest),stamp?.size?:0L,stamp?.modified?:0L,System.currentTimeMillis()))
         if(++receiptsSincePrune>=256){db.execSQL(PRUNE_RECEIPTS);receiptsSincePrune=0}
     }
+    // Optional cache, keyed by the exact scoped document ID and a reliable current stamp.
+    // A corrupt/missing entry only causes another decode. No positive match uses these bytes.
+    fun savedPrefix(id:String,stamp:LocalDocuments.Stamp):AudioFingerprint.Prefix? = runCatching {
+        db.rawQuery(PREFIX_LOOKUP,arrayOf(id,stamp.size.toString(),stamp.modified.toString())).use { c ->
+            if(c.moveToFirst()) PrefixStorage.decode(c.getInt(0),c.getInt(1),c.getBlob(2)) else null
+        }
+    }.getOrNull()
+
+    fun rememberPrefix(id:String,stamp:LocalDocuments.Stamp,prefix:AudioFingerprint.Prefix) {
+        runCatching {
+            val bytes=PrefixStorage.encode(prefix) ?: return
+            db.execSQL("INSERT OR REPLACE INTO audio_prefixes(doc_id,size,modified,version,channels,payload,touched) VALUES(?,?,?,?,?,?,?)",
+                arrayOf<Any>(id,stamp.size,stamp.modified,PrefixStorage.VERSION,prefix.channels,bytes,System.currentTimeMillis()))
+            if(++prefixWrites>=32){db.execSQL(PRUNE_PREFIXES);prefixWrites=0}
+        }
+    }
+
+    fun rejected(sourceHash:String,id:String,stamp:LocalDocuments.Stamp):Boolean {
+        if(pendingRejections[RejectionKey(sourceHash,id)]==stamp)return true
+        return runCatching {
+            db.rawQuery(REJECTION_LOOKUP,arrayOf(sourceHash,id,stamp.size.toString(),stamp.modified.toString(),PrefixStorage.VERSION.toString())).use{it.moveToFirst()}
+        }.getOrDefault(false)
+    }
+    fun rememberRejection(sourceHash:String,id:String,stamp:LocalDocuments.Stamp) {
+        pendingRejections[RejectionKey(sourceHash,id)]=stamp
+        if(pendingRejections.size>=64)flushRejections()
+    }
+    private fun flushRejections(){
+        if(pendingRejections.isEmpty())return
+        runCatching {
+            transaction {
+                db.compileStatement("INSERT OR REPLACE INTO prefix_rejections(source_hash,doc_id,size,modified,version,touched) VALUES(?,?,?,?,?,?)").use{statement->
+                    val now=System.currentTimeMillis()
+                    for((key,stamp) in pendingRejections){
+                        statement.clearBindings();statement.bindString(1,key.hash);statement.bindString(2,key.id)
+                        statement.bindLong(3,stamp.size);statement.bindLong(4,stamp.modified)
+                        statement.bindLong(5,PrefixStorage.VERSION.toLong());statement.bindLong(6,now)
+                        statement.executeInsert()
+                    }
+                }
+            }
+            rejectionWrites+=pendingRejections.size
+            if(rejectionWrites>=2048){db.execSQL(PRUNE_REJECTIONS);rejectionWrites=0}
+        }
+        pendingRejections.clear()
+    }
+
     fun direct(id:String):Row? = query("SELECT $COLUMNS FROM files WHERE doc_id=? LIMIT 1",listOf(id)).firstOrNull()
 
 
@@ -208,7 +264,7 @@ internal class DestinationCatalog(
     }
     private fun pruneHints() { db.execSQL("DELETE FROM match_hints WHERE source_uri IN (SELECT source_uri FROM match_hints ORDER BY touched DESC,source_uri LIMIT -1 OFFSET 25000)") }
     override fun close() {
-        try { pruneHints();db.execSQL(PRUNE_RECEIPTS) }
+        try { flushRejections();pruneHints();db.execSQL(PRUNE_RECEIPTS);runCatching{db.execSQL(PRUNE_PREFIXES);db.execSQL(PRUNE_REJECTIONS)} }
         finally {db.close()}
     }
 
@@ -217,6 +273,7 @@ internal class DestinationCatalog(
         private const val HEX="0123456789abcdef"
         const val COLUMNS="rid,doc_id,path,size,modified,status,channels,duration,generation"
         const val NEXT_DIRECTORY="SELECT doc_id,path FROM folders WHERE done=0 ORDER BY rank DESC,doc_id LIMIT 1"
+        const val NEXT_DIRECTORIES="SELECT doc_id,path FROM folders WHERE done=0 ORDER BY rank DESC,doc_id LIMIT ?"
         // Numbered placeholders keep update binding simple. status=2 is deliberately retried next scan.
         const val UPDATE_DOCUMENT="""UPDATE files SET
             duration=CASE WHEN size=?1 AND modified=?2 AND size>0 AND modified>0 AND status=1 THEN duration ELSE 0 END,
@@ -231,6 +288,10 @@ internal class DestinationCatalog(
         const val RECEIPTS="SELECT dest_id,size,modified FROM source_receipts WHERE source_key=? ORDER BY touched DESC,dest_id LIMIT 8"
         const val BY_STAMP="SELECT $COLUMNS FROM files WHERE generation=? AND size=? AND modified=? ORDER BY rid LIMIT $PAGE"
         const val PRUNE_RECEIPTS="DELETE FROM source_receipts WHERE (source_key,dest_id) IN (SELECT source_key,dest_id FROM source_receipts ORDER BY touched DESC,source_key,dest_id LIMIT -1 OFFSET 25000)"
+        const val PREFIX_LOOKUP="SELECT version,channels,payload FROM audio_prefixes WHERE doc_id=? AND size=? AND modified=?"
+        const val PRUNE_PREFIXES="DELETE FROM audio_prefixes WHERE doc_id IN (SELECT doc_id FROM audio_prefixes ORDER BY touched DESC,doc_id LIMIT -1 OFFSET 1536)"
+        const val REJECTION_LOOKUP="SELECT 1 FROM prefix_rejections WHERE source_hash=? AND doc_id=? AND size=? AND modified=? AND version=?"
+        const val PRUNE_REJECTIONS="DELETE FROM prefix_rejections WHERE (source_hash,doc_id) IN (SELECT source_hash,doc_id FROM prefix_rejections ORDER BY touched DESC,source_hash,doc_id LIMIT -1 OFFSET 100000)"
         const val PENDING="SELECT $COLUMNS FROM files WHERE generation=? AND status=0 ORDER BY rid LIMIT $PAGE"
     }
 }

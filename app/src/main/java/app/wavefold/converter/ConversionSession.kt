@@ -16,6 +16,7 @@ internal data class QueueSnapshot(
     val pauseRequested: Boolean = false,
     val paused: Boolean = false,
     val current: LocalAudioConverter.Progress? = null,
+    val activeProgress: Map<String, LocalAudioConverter.Progress> = emptyMap(),
     val validationTotal: Int = 0,
     val validated: Int = 0,
     val validating: Boolean = false,
@@ -40,6 +41,8 @@ internal data class QueueSnapshot(
     fun resultsFor(selectedUri:String,organize:Boolean):Map<String,LocalAudioConverter.Result> =
         if(destinationKey=="$organize:$selectedUri")results else results.filterValues{it.originalRemoved}
 
+    fun progressFor(track:Track):LocalAudioConverter.Progress? = activeProgress[track.localUri] ?: current?.takeIf{it.song.localUri==track.localUri}
+
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
         LocalAudioConverter.State.ALREADY_CONVERTED -> QueuePhase.DUPLICATE
@@ -48,7 +51,7 @@ internal data class QueueSnapshot(
         LocalAudioConverter.State.UNSUPPORTED -> QueuePhase.UNSUPPORTED
         LocalAudioConverter.State.FAILED -> QueuePhase.FAILED
         null -> when {
-            running && current?.song?.localUri == track.localUri -> if (current.checking) QueuePhase.CHECKING else QueuePhase.CONVERTING
+            running && progressFor(track)!=null -> if (progressFor(track)?.checking==true) QueuePhase.CHECKING else QueuePhase.CONVERTING
             running -> QueuePhase.WAITING
             cancelled || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
             else -> QueuePhase.READY
@@ -57,12 +60,12 @@ internal data class QueueSnapshot(
 
     // The current item is claimed by the service; all other items may be removed while running.
     fun canRemove(track: Track): Boolean = !loading &&
-        (!running || current?.song?.localUri != track.localUri) &&
+        (!running || progressFor(track)==null) &&
         QueueMembership.contains(tracks,track.localUri)
 
     fun fraction(track: Track): Float = when (phase(track)) {
         QueuePhase.SAVED -> 1f
-        QueuePhase.CONVERTING -> current?.fraction?.coerceIn(0f, 1f) ?: 0f
+        QueuePhase.CONVERTING -> progressFor(track)?.fraction?.coerceIn(0f, 1f) ?: 0f
         else -> 0f
     }
 }

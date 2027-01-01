@@ -125,4 +125,17 @@ class BatchProgressTest {
         val finished = finalTrack.copy(results = mapOf(first.localUri to result(first, LocalAudioConverter.State.SAVED)))
         assertEquals(100, BatchProgress.from(finished).percent)
     }
+    @Test fun independentWorkersHaveMonotonicPerTrackAndAggregateProgress(){
+        val firstActive=BatchProgress.record(queue,progress(first,.4f))
+        val both=BatchProgress.record(firstActive,progress(second,.6f))
+        close(1f/3f,BatchProgress.from(both).fraction)
+        assertFalse(both.canRemove(first));assertFalse(both.canRemove(second));assertTrue(both.canRemove(third))
+        assertEquals(first,BatchProgress.from(both).active)
+        val stale=BatchProgress.record(both,progress(first,.1f))
+        close(.4f,stale.fraction(first))
+        val finished=BatchProgress.retire(stale.copy(results=mapOf(first.localUri to result(first,LocalAudioConverter.State.SAVED))),first)
+        close(1.6f/3f,BatchProgress.from(finished).fraction)
+        assertEquals(second,BatchProgress.from(finished).active)
+        assertEquals(QueuePhase.CONVERTING,finished.phase(second))
+    }
 }
