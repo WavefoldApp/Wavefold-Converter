@@ -57,6 +57,26 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
         }
     }
 
+    /** Direct mode needs only names and IDs, not per-file stat or media reads. */
+    suspend fun scanNames(parent:Folder,target:AudioConversionPolicy.Format,checkCancelled:()->Unit,
+                          onPage:suspend(List<Existing>,List<DestinationCatalog.Directory>)->Unit) {
+        query(parent.uri,directoryColumns).use { cursor ->
+            val files=ArrayList<Existing>(DestinationCatalog.PAGE)
+            val folders=ArrayList<DestinationCatalog.Directory>(DestinationCatalog.PAGE)
+            while(cursor.moveToNext()) {
+                checkCancelled()
+                val c=child(cursor)
+                if(c.directory) folders.add(DestinationCatalog.Directory(c.id,parent.path+c.name+"/"))
+                else if(c.name.endsWith("."+target.extension,true))
+                    files.add(Existing(DocumentsContract.buildDocumentUriUsingTree(tree,c.id),parent.path+c.name))
+                if(files.size+folders.size>=DestinationCatalog.PAGE) {
+                    onPage(files,folders);files.clear();folders.clear()
+                }
+            }
+            if(files.isNotEmpty() || folders.isNotEmpty())onPage(files,folders)
+        }
+    }
+
     /** The local external storage provider uses path-based document IDs. Resolve exact
      * artist/album directories directly before walking a 50k-artist root. Missing/unusual
      * providers fall back to the normal SAF scan; no new permission or filesystem path. */
@@ -150,7 +170,7 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
 
     class Collision(val path:String):IllegalStateException("Destination already exists: $path")
     data class Plan(val folder:Folder,val name:String)
-    private fun checkCollision(folder:Folder,name:String,guard:DocumentIdGuard?=null) {
+    private fun checkCollision(folder:Folder,name:String,guard:DocumentIdGuard?=null,exactOnly:Boolean=false) {
         val matcher=LibraryPathPolicy.CollisionMatcher(name)
         query(folder.uri,collisionColumns).use { cursor ->
             while(cursor.moveToNext()) {
@@ -158,7 +178,7 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
                 if(matcher.exact!=null) break
             }
         }
-        matcher.result?.let { throw Collision(folder.path+it) }
+        (if(exactOnly)matcher.exact else matcher.result)?.let { throw Collision(folder.path+it) }
     }
     fun plan(folder:Folder,inputName:String,target:AudioConversionPolicy.Format,
              indexedCollision:((Folder,String)->String?)?=null):Plan {
@@ -172,11 +192,11 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
 
     /** Recheck immediately before SAF creation. A compact id guard detects a provider
      * returning an already existing document without retaining its full directory in RAM. */
-    fun create(plan:Plan,target:AudioConversionPolicy.Format,original:Uri):Pair<Uri,String> {
+    fun create(plan:Plan,target:AudioConversionPolicy.Format,original:Uri,exactOnly:Boolean=false):Pair<Uri,String> {
         val folder=plan.folder
         val filename=plan.name
         val guard=DocumentIdGuard()
-        checkCollision(folder,filename,guard)
+        if(exactOnly)checkCollision(folder,filename,guard,true) else checkCollision(folder,filename,guard)
         val uri=DocumentsContract.createDocument(cr,folder.uri,target.mime,filename) ?: error("Cannot create destination file")
         val id=DocumentsContract.getDocumentId(uri)
         check(!guard.contains(id)){"Provider returned an existing document"}
@@ -204,6 +224,21 @@ internal class LibraryOutput(private val context: Context, internal val tree: Ur
         runCatching{cr.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
             if(it.moveToFirst())it.getString(0)else null
         }}.getOrNull() ?: fallback
+
+    /** Rename within the same SAF folder. Refuse providers without rename support;
+     * the caller keeps the original as a separate backup until the new file is verified. */
+    fun canReplace(uri:Uri):Boolean = runCatching {
+        cr.query(uri,arrayOf(Document.COLUMN_FLAGS),null,null,null)?.use {
+            it.moveToFirst() && it.getInt(0) and Document.FLAG_SUPPORTS_RENAME != 0
+        }==true
+    }.getOrDefault(false)
+
+    fun rename(uri:Uri,name:String):Uri {
+        val renamed=DocumentsContract.renameDocument(cr,uri,name) ?: error("Cannot rename destination")
+        return DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getDocumentId(renamed))
+    }
+
+    fun hasName(uri:Uri,name:String)=displayName(uri,"")==name
 
     // No file-name/cache map to invalidate after cleanup; next SAF query is authoritative.
     fun forget(uri:Uri) { }

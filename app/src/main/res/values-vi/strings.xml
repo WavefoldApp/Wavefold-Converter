@@ -13,4 +13,12 @@
     <string name="untitled">Tệp âm thanh</string>
     <string name="local_only_rejected">Đã bỏ qua %1$d tệp: hãy chọn âm thanh lưu trên thiết bị này.</string>
     <string name="offline_footer">Chuyển đổi trên thiết bị · Không tài khoản · Không tải lên</string>
+    <string name="direct_verify">Kiểm tra trùng lặp</string>
+    <string name="direct_verify_hint">Tắt: chỉ so sánh tên tệp, kể cả thư mục con. Tệp gốc được giữ lại.</string>
+    <string name="direct_conflict_title">Tệp đã tồn tại</string>
+    <string name="direct_conflict_hint">Tên trùng nhưng âm thanh có thể khác. Chọn thao tác cho tệp này.</string>
+    <string name="direct_replace">Thay thế tệp hiện có</string>
+    <string name="direct_keep_both">Giữ cả hai tệp</string>
+    <string name="direct_skip">Bỏ qua tệp này</string>
+    <string name="direct_skipped">Bạn đã bỏ qua</string>
 </resources>

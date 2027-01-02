@@ -28,13 +28,13 @@ class ConversionService : Service() {
         val processed: Int, val total: Int, val percent: Int,
         val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean, val checkedFiles: Int,
         val pauseRequested: Boolean, val paused: Boolean,
-        val validating: Boolean, val validated: Int, val validationTotal: Int,
+        val validating: Boolean, val validated: Int, val validationTotal: Int, val conflict:Boolean,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused, snapshot.validating, snapshot.validated, snapshot.validationTotal)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused, snapshot.validating, snapshot.validated, snapshot.validationTotal,snapshot.conflict!=null)
             }
         }
     }
@@ -121,6 +121,21 @@ class ConversionService : Service() {
                     organizeLibrary = request.organizeLibrary,
                     shouldProcess = { track -> QueueMembership.contains(ConversionSession.state.value.tracks,track.localUri) },
                     cleanupVerifiedFlac = request.cleanupVerifiedFlac,
+                    verifyDuplicates = request.verifyDuplicates,
+                    resolveConflict = { conflict -> withContext(Dispatchers.Main.immediate) {
+                        val choice=CompletableDeferred<ConflictChoice>()
+                        ConversionSession.conflictDecision=choice
+                        ConversionSession.update{it.copy(conflict=conflict)}
+                        if(wakeLock.isHeld)wakeLock.release()
+                        refreshNotice(true)
+                        try { choice.await() }
+                        finally {
+                            ConversionSession.conflictDecision=null
+                            ConversionSession.update{it.copy(conflict=null)}
+                            if(!wakeLock.isHeld && currentCoroutineContext().isActive)wakeLock.acquire(6L*60*60*1000)
+                            refreshNotice(true)
+                        }
+                    } },
                     beforeTrack = { withContext(Dispatchers.Main.immediate) {
                         awaitBatchResume(ConversionSession.state,
                             onPaused = {
@@ -148,7 +163,7 @@ class ConversionService : Service() {
                 ConversionSession.cancel = null
                 ConversionSession.pauseChanged = null
                 ConversionSession.cancelPending = false
-                ConversionSession.update { it.copy(running = false, current = null, activeProgress = emptyMap(), pauseRequested = false, paused = false, validating = false) }
+                ConversionSession.update { it.copy(running = false, current = null, activeProgress = emptyMap(), pauseRequested = false, paused = false, validating = false,conflict=null) }
                 pendingNotice?.cancel()
                 pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -175,6 +190,7 @@ class ConversionService : Service() {
         fun fmtPercent(value: Int) = percent.format(value / 100.0)
         val count = if (frame.validating) "${number.format(frame.validated)}/${number.format(frame.validationTotal)}" else "${number.format(frame.processed)}/${number.format(frame.total)}"
         val stateLabel = when {
+            frame.conflict -> R.string.direct_conflict_title
             frame.paused -> R.string.queue_paused
             frame.pauseRequested -> R.string.queue_pausing
             frame.validating || frame.checking -> R.string.duplicate_checking

@@ -37,13 +37,23 @@ is local and temporary. Occupied target names are blocked before encoding and re
 even when the audio comparison is inconclusive. Pending tracks may be removed during
 a running batch without stopping the active track. Pause and resume are available
 in the app and conversion notification: a pause finishes the current track and
-then suspends the queue without publishing incomplete output. No existing destination file is
+then suspends the queue without publishing incomplete output. With full verification enabled, no existing destination file is
 overwritten. Originals are kept by default. For MP3 output, an optional per-batch
 confirmation permits permanent deletion of individually selected FLAC originals
 only after a full audio match to an existing MP3 and verification that both documents
 are unchanged and writable permissions exist. Name-only matches never authorize
 deletion; if verification or permission is unavailable, the original is kept.
 This does not recover quality lost by MP3 encoding.
+
+**Direct conversion:** disable “Verify duplicates” to skip audio comparisons.
+A fresh name-only index lists the selected folder and its subfolders once per
+batch, without opening the existing audio. Exact names and numbered copies
+prompt before encoding: replace the displayed destination file, keep both
+(with a numbered filename), or skip only that track. Replacement is available
+only when the provider supports safe renaming and the existing file is unchanged;
+the old file is retained as a backup until the new export has been verified.
+Original input deletion is disabled in direct mode. This mode cannot identify
+a recording whose filename has changed beyond the supported numbered suffix.
 
 MP3 is lossy. Converting MP3 to FLAC cannot restore discarded audio information.
 Multichannel audio cannot be silently downmixed to MP3. Format-specific or

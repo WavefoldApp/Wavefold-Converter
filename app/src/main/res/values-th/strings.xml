@@ -13,4 +13,12 @@
     <string name="untitled">ไฟล์เสียง</string>
     <string name="local_only_rejected">ข้าม %1$d ไฟล์: เลือกเสียงที่จัดเก็บในอุปกรณ์นี้</string>
     <string name="offline_footer">แปลงบนอุปกรณ์ · ไม่ต้องมีบัญชี · ไม่อัปโหลด</string>
+    <string name="direct_verify">ตรวจสอบไฟล์ซ้ำ</string>
+    <string name="direct_verify_hint">ปิด: เปรียบเทียบเฉพาะชื่อไฟล์รวมถึงโฟลเดอร์ย่อย เก็บไฟล์ต้นฉบับไว้</string>
+    <string name="direct_conflict_title">มีไฟล์อยู่แล้ว</string>
+    <string name="direct_conflict_hint">ชื่อตรงกันแต่เสียงอาจแตกต่างกัน เลือกการดำเนินการสำหรับไฟล์นี้</string>
+    <string name="direct_replace">แทนที่ไฟล์เดิม</string>
+    <string name="direct_keep_both">เก็บทั้งสองไฟล์</string>
+    <string name="direct_skip">ข้ามไฟล์นี้</string>
+    <string name="direct_skipped">คุณเลือกข้ามแล้ว</string>
 </resources>

@@ -52,6 +52,16 @@ dois documentos não mudaram e permissão de escrita. Nome igual não autoriza
 exclusão. Se a validação ou a permissão falhar, o original é preservado.
 A exclusão é permanente e MP3 não preserva toda a qualidade do FLAC.
 
+**Conversão direta:** desative “Verificar duplicatas” para pular comparações de áudio.
+Um índice temporário lista apenas os nomes na pasta escolhida e subpastas, uma
+vez por lote, sem abrir as músicas existentes. Nomes iguais ou cópias numeradas
+exibem uma escolha antes da codificação: substituir o arquivo de destino mostrado,
+manter ambos (com nome numerado) ou cancelar somente aquela faixa. A substituição
+exige suporte do provedor à renomeação segura e arquivo existente inalterado;
+o arquivo antigo fica como backup até a nova exportação ser conferida.
+A exclusão de originais não é permitida no modo direto. Esse modo não identifica
+uma gravação cujo nome foi alterado além do sufixo numérico reconhecido.
+
 ## Desenvolvimento
 JDK 21, Android SDK 37 e Gradle Wrapper:
 

@@ -13,4 +13,12 @@
     <string name="untitled">فایل صوتی</string>
     <string name="local_only_rejected">%1$d فایل نادیده گرفته شد: صدای ذخیره‌شده در این دستگاه را انتخاب کنید.</string>
     <string name="offline_footer">تبدیل روی دستگاه · بدون حساب · بدون بارگذاری</string>
+    <string name="direct_verify">بررسی فایل‌های تکراری</string>
+    <string name="direct_verify_hint">خاموش: فقط نام فایل‌ها، از جمله زیرپوشه‌ها، مقایسه می‌شوند. فایل‌های اصلی حفظ می‌شوند.</string>
+    <string name="direct_conflict_title">فایل از قبل وجود دارد</string>
+    <string name="direct_conflict_hint">نام یکسان است اما صدا ممکن است متفاوت باشد. اقدام مورد نظر را انتخاب کنید.</string>
+    <string name="direct_replace">جایگزینی فایل موجود</string>
+    <string name="direct_keep_both">نگه داشتن هر دو فایل</string>
+    <string name="direct_skip">رد کردن این فایل</string>
+    <string name="direct_skipped">به انتخاب شما رد شد</string>
 </resources>

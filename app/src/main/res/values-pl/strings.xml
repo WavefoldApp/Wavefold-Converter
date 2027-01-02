@@ -13,4 +13,12 @@
     <string name="untitled">Plik audio</string>
     <string name="local_only_rejected">Pominięto %1$d plików: wybierz audio zapisane na tym urządzeniu.</string>
     <string name="offline_footer">Konwersja lokalna · Bez konta · Bez przesyłania</string>
+    <string name="direct_verify">Sprawdzaj duplikaty</string>
+    <string name="direct_verify_hint">Wyłączone: porównuje tylko nazwy, także w podfolderach. Oryginały pozostają bez zmian.</string>
+    <string name="direct_conflict_title">Plik już istnieje</string>
+    <string name="direct_conflict_hint">Nazwa jest taka sama, ale dźwięk może być inny. Wybierz działanie dla tego pliku.</string>
+    <string name="direct_replace">Zastąp istniejący plik</string>
+    <string name="direct_keep_both">Zachowaj oba pliki</string>
+    <string name="direct_skip">Pomiń ten plik</string>
+    <string name="direct_skipped">Pominięto na Twoje życzenie</string>
 </resources>

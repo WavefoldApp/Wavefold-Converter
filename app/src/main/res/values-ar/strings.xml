@@ -13,4 +13,12 @@
     <string name="untitled">ملف صوتي</string>
     <string name="local_only_rejected">تم تخطي %1$d من الملفات: اختر الصوت المخزن على هذا الجهاز.</string>
     <string name="offline_footer">تحويل على الجهاز · دون حساب · دون رفع ملفات</string>
+    <string name="direct_verify">التحقق من التكرارات</string>
+    <string name="direct_verify_hint">متوقف: مقارنة أسماء الملفات فقط بما فيها المجلدات الفرعية. يتم الاحتفاظ بالملفات الأصلية.</string>
+    <string name="direct_conflict_title">الملف موجود بالفعل</string>
+    <string name="direct_conflict_hint">الاسم مطابق لكن الصوت قد يختلف. اختر ما تريد فعله بهذا الملف.</string>
+    <string name="direct_replace">استبدال الملف الموجود</string>
+    <string name="direct_keep_both">الاحتفاظ بكلا الملفين</string>
+    <string name="direct_skip">تخطي هذا الملف</string>
+    <string name="direct_skipped">تم التخطي باختيارك</string>
 </resources>

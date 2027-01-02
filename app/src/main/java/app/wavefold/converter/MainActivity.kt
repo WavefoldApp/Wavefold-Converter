@@ -158,6 +158,7 @@ private class LocalAudioPicker : ActivityResultContracts.OpenMultipleDocuments()
 private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, changeTheme: (ConverterTheme) -> Unit) {
     val c = LocalPalette.current
     val s by vm.state.collectAsState()
+    val verifyDuplicates by vm.verifyDuplicates.collectAsState()
     val context = LocalContext.current
     val updates by AppUpdates.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(Page.CONVERTER) }
@@ -173,8 +174,8 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     var askCleanup by rememberSaveable { mutableStateOf(false) }
     val destinations by vm.destinations.collectAsState()
     val selected = destinations[organize]
-    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty(), s.running) {
-        if (!s.running) vm.prepareDestination(organize)
+    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty(), s.running, verifyDuplicates) {
+        if (!s.running && verifyDuplicates) vm.prepareDestination(organize)
     }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
     val folder = rememberLauncherForActivityResult(LocalFolderPicker()) { uri ->
@@ -217,6 +218,19 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             Action(stringResource(R.string.cancel), primary = false) { askCancel = false; vm.cancel() }
         }
     }
+    s.conflict?.let { conflict ->
+        Dialog(onDismissRequest = { vm.decideConflict(ConflictChoice.SKIP) }) {
+            CardBlock {
+                Heading(stringResource(R.string.direct_conflict_title))
+                WaveText(conflict.track.title,bold=true,maxLines=3)
+                WaveText(conflict.path,secondary=true,maxLines=5)
+                WaveText(stringResource(R.string.direct_conflict_hint),secondary=true,size=13)
+                Action(stringResource(R.string.direct_replace),enabled=conflict.canReplace) { vm.decideConflict(ConflictChoice.REPLACE) }
+                Action(stringResource(R.string.direct_keep_both),primary=false) { vm.decideConflict(ConflictChoice.KEEP_BOTH) }
+                Action(stringResource(R.string.direct_skip),primary=false) { vm.decideConflict(ConflictChoice.SKIP) }
+            }
+        }
+    }
     val popupOffer=UpdatePolicy.popupOffer(updates.newest,updates.installed,updates.beta,updates.enabled,
         updates.dismissedTags,updates.requestedTag,s.running || s.loading || askCleanup || askCancel ||
             (page==Page.UPDATES && updates.requestedTag!=updates.newest?.tag))
@@ -230,7 +244,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             when (s.phase(it)) {
                 QueuePhase.SAVED -> 1
                 QueuePhase.DUPLICATE, QueuePhase.CONFLICT -> 3
-                QueuePhase.SKIPPED, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
+                QueuePhase.SKIPPED, QueuePhase.CANCELLED_FILE, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
                 else -> 0
             }
         }
@@ -301,7 +315,12 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         WaveText(stringResource(if (s.target == AudioConversionPolicy.Format.FLAC)
                             R.string.wavefold_convert_flac_note else R.string.wavefold_convert_mp3_note), secondary = true)
                         WaveText(stringResource(R.string.wavefold_convert_preserve), secondary = true, size = 13)
-                        if (s.target == AudioConversionPolicy.Format.MP3)
+                        Toggle(stringResource(R.string.direct_verify),stringResource(R.string.direct_verify_hint),
+                            verifyDuplicates,!s.running && !s.loading) {
+                            vm.setVerifyDuplicates(it)
+                            if(!it)cleanupOptIn=false
+                        }
+                        if (verifyDuplicates && s.target == AudioConversionPolicy.Format.MP3)
                             Toggle(stringResource(R.string.duplicate_cleanup),stringResource(R.string.duplicate_cleanup_warning),
                                 cleanupOptIn, !s.running && !s.loading) { cleanupOptIn = it }
                     }
@@ -326,6 +345,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                 item {
                     CardBlock {
                         val label = stringResource(when {
+                            s.conflict!=null -> R.string.direct_conflict_title
                             s.paused -> R.string.queue_paused
                             s.pauseRequested -> R.string.queue_pausing
                             s.validating || s.current?.checking == true -> R.string.duplicate_checking
@@ -406,8 +426,8 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         }
         if (page.showsPrimaryAction(s.running)) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize) {
-                s.hasWorkFor(selected?.uri, organize, cleanupOptIn && s.target==AudioConversionPolicy.Format.MP3)
+            val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize,cleanupOptIn,verifyDuplicates) {
+                s.hasWorkFor(selected?.uri, organize, verifyDuplicates && cleanupOptIn && s.target==AudioConversionPolicy.Format.MP3,verifyDuplicates)
             }
             if (s.running) {
                 Action(stringResource(if (s.pauseRequested) R.string.queue_resume else R.string.queue_pause), onClick = vm::togglePause)
@@ -415,7 +435,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             } else Action(stringResource(R.string.wavefold_convert_audio),
                 enabled = selected != null && !s.loading && hasWork && vm.available) {
                 if (selected != null) {
-                    if (cleanupOptIn && s.target == AudioConversionPolicy.Format.MP3) askCleanup = true
+                    if (verifyDuplicates && cleanupOptIn && s.target == AudioConversionPolicy.Format.MP3) askCleanup = true
                     else startBatch(false)
                 }
             }
@@ -703,6 +723,7 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
         QueuePhase.CONFLICT -> R.string.duplicate_name_conflict
         QueuePhase.CONVERTING -> R.string.converting
         QueuePhase.SAVED -> R.string.queue_saved
+        QueuePhase.CANCELLED_FILE -> R.string.direct_skipped
         QueuePhase.SKIPPED -> R.string.wavefold_convert_same_format
         QueuePhase.UNSUPPORTED -> R.string.wavefold_convert_unsupported
         QueuePhase.FAILED -> R.string.failed

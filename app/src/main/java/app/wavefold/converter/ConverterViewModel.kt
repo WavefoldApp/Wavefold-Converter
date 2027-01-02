@@ -28,6 +28,14 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
     private val app = application
     val state = ConversionSession.state
     private val destinationPrefs = app.getSharedPreferences("destinations", android.content.Context.MODE_PRIVATE)
+    private val mutableVerifyDuplicates=MutableStateFlow(destinationPrefs.getBoolean("verify_duplicates",true))
+    val verifyDuplicates=mutableVerifyDuplicates.asStateFlow()
+    fun setVerifyDuplicates(value:Boolean) {
+        if(state.value.running || state.value.loading)return
+        mutableVerifyDuplicates.value=value
+        destinationPrefs.edit().putBoolean("verify_duplicates",value).apply()
+        if(!value)DestinationIndexWarmup.cancel()
+    }
     private val destinationFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     private fun destinationPreference(organize: Boolean) = if (organize) "wavefold_library" else "folder"
     private fun hasTreeGrant(tree: Uri) = app.contentResolver.persistedUriPermissions.any {
@@ -84,7 +92,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
 
     fun prepareDestination(organizeLibrary: Boolean) {
         val tree = mutableDestinations.value[organizeLibrary]?.uri?.let(Uri::parse) ?: return
-        if (hasTreeGrant(tree)) DestinationIndexWarmup.prepare(viewModelScope,app,tree,state.value.target)
+        if (mutableVerifyDuplicates.value && hasTreeGrant(tree)) DestinationIndexWarmup.prepare(viewModelScope,app,tree,state.value.target)
     }
 
     fun startSelected(organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean = false): Boolean {
@@ -219,16 +227,18 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             return
         }
         val destinationKey = "$organizeLibrary:$tree"
+        val verify=mutableVerifyDuplicates.value
+        val cleanup=verify && cleanupVerifiedFlac
         val previous = snapshot.resultsFor(tree.toString(),organizeLibrary)
-        val active = snapshot.tracks.filter { !completeFor(previous[it.localUri],cleanupVerifiedFlac) }
+        val active = snapshot.tracks.filter { !completeFor(previous[it.localUri],cleanup,verify) }
         if (active.isEmpty()) {
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
             return
         }
         ConversionSession.cancelPending = false
-        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanupVerifiedFlac)
+        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanup,verify)
         ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, batchFailed=false, error = null, current = null, activeProgress = emptyMap(),
-            destinationKey = destinationKey, validating = true, validationTotal = active.size, validated = 0, results = previous.filterValues { completeFor(it,cleanupVerifiedFlac) }) }
+            destinationKey = destinationKey, validating = verify, validationTotal = if(verify)active.size else 0, validated = 0, conflict=null, results = previous.filterValues { completeFor(it,cleanup,verify) }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null
@@ -236,6 +246,7 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             ConversionSession.update { it.batchFailure(app.getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false, validating = false) }
         }
     }
+    fun decideConflict(choice:ConflictChoice)=ConversionSession.decideConflict(choice)
     fun togglePause() = ConversionSession.requestPause(!state.value.pauseRequested)
 
     fun cancel() {
