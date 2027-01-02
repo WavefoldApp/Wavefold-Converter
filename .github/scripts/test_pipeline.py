@@ -215,6 +215,17 @@ class RepositoryPolicyTests(unittest.TestCase):
         refs = {name for file in sources for name in re.findall(r"R\.string\.(\w+)", file.read_text())}
         self.assertFalse(refs - names, f"Missing base Android strings: {sorted(refs - names)}")
 
+    def test_codec_setup_is_bounded_and_checks_actual_encoders(self):
+        workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()
+        self.assertIn("timeout-minutes: 5", workflow)
+        self.assertIn("command -v ffmpeg", workflow)
+        self.assertIn("command -v ffprobe", workflow)
+        self.assertIn("libmp3lame[[:space:]]", workflow)
+        self.assertIn("flac[[:space:]]", workflow)
+        self.assertIn("if ! have_codecs; then", workflow)
+        self.assertIn("Acquire::Retries=2", workflow)
+        self.assertIn("python3 native/converter/test-fixtures.py", workflow)
+
     def test_conversion_has_one_destination_picker_and_no_duplicate_queue_shortcut(self):
         ui = (ROOT / "app/src/main/java/app/wavefold/converter/MainActivity.kt").read_text()
         self.assertNotIn("Action(stringResource(R.string.nav_queue)", ui)

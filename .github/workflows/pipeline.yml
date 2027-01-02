@@ -61,7 +61,24 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Use runner FFmpeg or install with bounded retries
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          have_codecs() {
+            command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || return 1
+            local encoders
+            encoders="$(ffmpeg -hide_banner -encoders 2>/dev/null)" || return 1
+            grep -Eq '[[:space:]]libmp3lame[[:space:]]' <<< "$encoders" &&
+              grep -Eq '[[:space:]]flac[[:space:]]' <<< "$encoders"
+          }
+          if ! have_codecs; then
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y ffmpeg
+          fi
+          have_codecs
+          ffmpeg -version
+          ffprobe -version
       - run: python3 native/converter/test-fixtures.py
   tag:
     name: Release tag policy
