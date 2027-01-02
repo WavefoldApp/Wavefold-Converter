@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">השהיה</string>
+    <string name="queue_resume">המשך</string>
+    <string name="queue_paused">מושהה</string>
+    <string name="queue_pausing">משהה…</string>
+    <string name="queue_pause_hint">הרצועה הנוכחית תושלם לפני ההשהיה.</string>
+</resources>

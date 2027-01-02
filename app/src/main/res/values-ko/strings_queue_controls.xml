@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">일시정지</string>
+    <string name="queue_resume">재개</string>
+    <string name="queue_paused">일시정지됨</string>
+    <string name="queue_pausing">일시정지 중…</string>
+    <string name="queue_pause_hint">현재 트랙을 완료한 후 일시정지합니다.</string>
+</resources>

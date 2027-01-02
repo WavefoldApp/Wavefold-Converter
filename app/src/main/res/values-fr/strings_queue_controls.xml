@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Mettre en pause</string>
+    <string name="queue_resume">Reprendre</string>
+    <string name="queue_paused">En pause</string>
+    <string name="queue_pausing">Mise en pause…</string>
+    <string name="queue_pause_hint">La piste en cours se termine avant la pause.</string>
+</resources>

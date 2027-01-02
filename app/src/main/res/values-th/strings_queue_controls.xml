@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">หยุดชั่วคราว</string>
+    <string name="queue_resume">ดำเนินการต่อ</string>
+    <string name="queue_paused">หยุดชั่วคราวแล้ว</string>
+    <string name="queue_pausing">กำลังหยุดชั่วคราว…</string>
+    <string name="queue_pause_hint">เพลงปัจจุบันจะแปลงเสร็จก่อนหยุดชั่วคราว</string>
+</resources>

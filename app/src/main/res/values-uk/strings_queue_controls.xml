@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Призупинити</string>
+    <string name="queue_resume">Продовжити</string>
+    <string name="queue_paused">Призупинено</string>
+    <string name="queue_pausing">Призупинення…</string>
+    <string name="queue_pause_hint">Поточний трек завершиться перед паузою.</string>
+</resources>

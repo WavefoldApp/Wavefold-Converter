@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Jeda</string>
+    <string name="queue_resume">Lanjutkan</string>
+    <string name="queue_paused">Dijeda</string>
+    <string name="queue_pausing">Menjeda…</string>
+    <string name="queue_pause_hint">Trek saat ini diselesaikan sebelum jeda.</string>
+</resources>

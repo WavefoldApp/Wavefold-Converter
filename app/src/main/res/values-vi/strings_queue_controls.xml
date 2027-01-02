@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Tạm dừng</string>
+    <string name="queue_resume">Tiếp tục</string>
+    <string name="queue_paused">Đã tạm dừng</string>
+    <string name="queue_pausing">Đang tạm dừng…</string>
+    <string name="queue_pause_hint">Bản nhạc hiện tại sẽ hoàn tất trước khi tạm dừng.</string>
+</resources>

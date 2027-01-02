@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pausieren</string>
+    <string name="queue_resume">Fortsetzen</string>
+    <string name="queue_paused">Pausiert</string>
+    <string name="queue_pausing">Wird pausiert…</string>
+    <string name="queue_pause_hint">Der aktuelle Titel wird vor der Pause fertiggestellt.</string>
+</resources>

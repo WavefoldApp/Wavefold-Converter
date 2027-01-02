@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pausa</string>
+    <string name="queue_resume">Riprendi</string>
+    <string name="queue_paused">In pausa</string>
+    <string name="queue_pausing">Messa in pausa…</string>
+    <string name="queue_pause_hint">Il brano corrente termina prima della pausa.</string>
+</resources>

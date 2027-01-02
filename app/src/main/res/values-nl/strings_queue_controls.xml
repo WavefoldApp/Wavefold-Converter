@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pauzeren</string>
+    <string name="queue_resume">Hervatten</string>
+    <string name="queue_paused">Gepauzeerd</string>
+    <string name="queue_pausing">Pauzeren…</string>
+    <string name="queue_pause_hint">Het huidige nummer wordt voltooid voordat de pauze ingaat.</string>
+</resources>

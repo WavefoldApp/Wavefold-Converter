@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">रोकें</string>
+    <string name="queue_resume">जारी रखें</string>
+    <string name="queue_paused">रुका हुआ</string>
+    <string name="queue_pausing">रोका जा रहा है…</string>
+    <string name="queue_pause_hint">रोकने से पहले मौजूदा ट्रैक पूरा होगा।</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Wstrzymaj</string>
+    <string name="queue_resume">Wznów</string>
+    <string name="queue_paused">Wstrzymano</string>
+    <string name="queue_pausing">Wstrzymywanie…</string>
+    <string name="queue_pause_hint">Bieżący utwór zostanie ukończony przed wstrzymaniem.</string>
+</resources>

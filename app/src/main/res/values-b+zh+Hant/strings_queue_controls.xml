@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">暫停</string>
+    <string name="queue_resume">繼續</string>
+    <string name="queue_paused">已暫停</string>
+    <string name="queue_pausing">正在暫停…</string>
+    <string name="queue_pause_hint">目前的曲目完成後才會暫停。</string>
+</resources>

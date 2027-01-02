@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pausar</string>
+    <string name="queue_resume">Reanudar</string>
+    <string name="queue_paused">En pausa</string>
+    <string name="queue_pausing">Pausando…</string>
+    <string name="queue_pause_hint">La pista actual se completa antes de pausar.</string>
+</resources>

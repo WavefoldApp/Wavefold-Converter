@@ -207,6 +207,14 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertEqual(symbol.tag, "vector")
         self.assertEqual(len(symbol.findall(".//path")), 1)
 
+    def test_all_kotlin_string_references_have_real_base_resources(self):
+        base = ROOT / "app/src/main/res/values"
+        names = {node.attrib["name"] for xml in base.glob("*.xml")
+                 for node in ElementTree.parse(xml).getroot() if node.tag == "string"}
+        sources = (ROOT / "app/src/main/java").rglob("*.kt")
+        refs = {name for file in sources for name in re.findall(r"R\.string\.(\w+)", file.read_text())}
+        self.assertFalse(refs - names, f"Missing base Android strings: {sorted(refs - names)}")
+
     def test_conversion_has_one_destination_picker_and_no_duplicate_queue_shortcut(self):
         ui = (ROOT / "app/src/main/java/app/wavefold/converter/MainActivity.kt").read_text()
         self.assertNotIn("Action(stringResource(R.string.nav_queue)", ui)

@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">مکث</string>
+    <string name="queue_resume">ادامه</string>
+    <string name="queue_paused">متوقف شده</string>
+    <string name="queue_pausing">در حال مکث…</string>
+    <string name="queue_pause_hint">ترانهٔ فعلی پیش از مکث کامل می‌شود.</string>
+</resources>

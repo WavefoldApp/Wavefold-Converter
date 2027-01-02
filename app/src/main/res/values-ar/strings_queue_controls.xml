@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">إيقاف مؤقت</string>
+    <string name="queue_resume">استئناف</string>
+    <string name="queue_paused">متوقف مؤقتًا</string>
+    <string name="queue_pausing">جارٍ الإيقاف المؤقت…</string>
+    <string name="queue_pause_hint">يكتمل المسار الحالي قبل الإيقاف المؤقت.</string>
+</resources>

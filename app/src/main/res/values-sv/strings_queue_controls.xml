@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pausa</string>
+    <string name="queue_resume">Fortsätt</string>
+    <string name="queue_paused">Pausad</string>
+    <string name="queue_pausing">Pausar…</string>
+    <string name="queue_pause_hint">Aktuellt spår slutförs före pausen.</string>
+</resources>

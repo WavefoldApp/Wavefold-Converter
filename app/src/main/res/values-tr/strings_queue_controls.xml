@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Duraklat</string>
+    <string name="queue_resume">Sürdür</string>
+    <string name="queue_paused">Duraklatıldı</string>
+    <string name="queue_pausing">Duraklatılıyor…</string>
+    <string name="queue_pause_hint">Duraklatmadan önce geçerli parça tamamlanır.</string>
+</resources>

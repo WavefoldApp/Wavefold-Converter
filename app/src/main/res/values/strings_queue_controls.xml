@@ -1,0 +1,7 @@
+<resources>
+    <string name="queue_pause">Pause</string>
+    <string name="queue_resume">Resume</string>
+    <string name="queue_paused">Paused</string>
+    <string name="queue_pausing">Pausing…</string>
+    <string name="queue_pause_hint">The current track finishes before pausing.</string>
+</resources>
