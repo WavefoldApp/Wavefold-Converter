@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">إزالة من قائمة الانتظار</string>
+    <string name="flac_cleanup">حذف FLAC الأصلي بعد التحويل</string>
+    <string name="flac_cleanup_warning">فقط نسخ MP3 المؤكدة. ستُحذف ملفات FLAC الأصلية نهائيًا؛ جودة MP3 أقل.</string>
+    <string name="flac_original_removed">تم حذف FLAC الأصلي</string>
+    <string name="flac_original_retained">تم الاحتفاظ بالأصل: التحقق أو الإذن غير متاح</string>
+    <string name="clear_unconverted">إزالة غير المحوّلة من قائمة الانتظار</string>
+    <string name="skip_existing_names">تخطي الملفات الموجودة</string>
+    <string name="skip_existing_hint">يتحقق من الأسماء في المجلدات، وليس الصوت. قد يتم تخطي أغنيات مختلفة بالاسم نفسه.</string>
+    <string name="indexing_destination">جارٍ التحقق من أسماء الوجهة…</string>
+    <string name="destination_exists">الاسم موجود في الوجهة</string>
+    <string name="delete_original_file">حذف الملف الأصلي نهائيًا</string>
+    <string name="delete_original_warning">لا توجد نسخة جديدة مؤكدة. ستحذف الملفات الأصلية المحددة نهائيًا. تابع فقط إن لم تعد بحاجة إليها.</string>
+    <string name="delete_original_retained">تم الاحتفاظ ببعض الملفات الأصلية لتعذر تأكيد الإذن أو الهوية.</string>
+</resources>

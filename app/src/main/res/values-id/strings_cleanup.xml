@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Hapus dari antrean</string>
+    <string name="flac_cleanup">Hapus FLAC asli setelah konversi</string>
+    <string name="flac_cleanup_warning">Hanya salinan MP3 yang terkonfirmasi. FLAC asli akan dihapus permanen; kualitas MP3 lebih rendah.</string>
+    <string name="flac_original_removed">FLAC asli dihapus</string>
+    <string name="flac_original_retained">Berkas asli disimpan: verifikasi atau izin tidak tersedia</string>
+    <string name="clear_unconverted">Hapus yang belum dikonversi dari antrean</string>
+    <string name="skip_existing_names">Lewati berkas yang ada</string>
+    <string name="skip_existing_hint">Memeriksa nama di folder, bukan audio. Lagu berbeda dengan nama sama mungkin dilewati.</string>
+    <string name="indexing_destination">Memeriksa nama tujuan…</string>
+    <string name="destination_exists">Nama sudah ada di tujuan</string>
+    <string name="delete_original_file">Hapus berkas asli secara permanen</string>
+    <string name="delete_original_warning">Tidak ada salinan baru yang terverifikasi. Berkas asli terpilih akan dihapus permanen. Lanjutkan hanya jika tidak diperlukan.</string>
+    <string name="delete_original_retained">Beberapa berkas asli disimpan karena izin atau identitas tidak terverifikasi.</string>
+</resources>

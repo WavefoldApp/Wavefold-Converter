@@ -70,15 +70,53 @@ internal object LocalDocuments {
         catch(_:Exception){null}
     }
 
-    fun deleteVerifiedFlac(context: Context,source: Uri,sourceStamp: Stamp?,copy: Uri,copyStamp: Stamp?): Boolean {
+    data class CleanupReceipt(val uri:String,val source:Stamp,val copy:Stamp,val digest:String)
+
+    /** Receipt is created only by a successful new FLAC -> MP3 conversion.
+     * Re-read the exported bytes immediately before removal; refuse changed files. */
+    suspend fun cleanupConvertedFlac(context:Context,source:Uri,receipt:CleanupReceipt):Boolean {
+        val copy=Uri.parse(receipt.uri)
+        if(stamp(context,source)!=receipt.source)return false
+        if(verifiedHash(context,copy,receipt.copy)!=receipt.digest)return false
+        kotlin.coroutines.coroutineContext.ensureActive()
+        return deleteVerifiedFlac(context,source,receipt.source,copy,receipt.copy)
+    }
+
+    private fun audioFormat(context:Context,uri:Uri):AudioConversionPolicy.Format? {
+        val extractor=android.media.MediaExtractor()
+        return try {
+            extractor.setDataSource(context,uri,null)
+            (0 until extractor.trackCount).firstNotNullOfOrNull {
+                AudioConversionPolicy.fromMime(extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME))
+            }
+        } catch(_:Exception){null} finally {extractor.release()}
+    }
+
+    /** Explicit manual action on the selected source, never invoked by conversion
+     * failure or filename collision. Require an unchanged, writable local document. */
+    fun deleteSelectedOriginal(context:Context,source:Uri,expected:Stamp?):Boolean {
+        if(!allowed(source) || expected==null || !DocumentsContract.isDocumentUri(context,source))return false
+        val cr=context.contentResolver
+        return runCatching {
+            if(!cr.persistedUriPermissions.any{it.uri==source && it.isWritePermission})return@runCatching false
+            if(stamp(context,source)!=expected)return@runCatching false
+            val allowed=cr.query(source,arrayOf(Document.COLUMN_FLAGS),null,null,null)?.use {
+                it.moveToFirst() && it.getInt(0) and Document.FLAG_SUPPORTS_DELETE != 0
+            }==true
+            allowed && stamp(context,source)==expected && DocumentsContract.deleteDocument(cr,source)
+        }.getOrDefault(false)
+    }
+
+    private fun deleteVerifiedFlac(context: Context,source: Uri,sourceStamp: Stamp?,copy: Uri,copyStamp: Stamp?): Boolean {
         // Source must be explicitly selected and writable, not merely somewhere in a granted tree.
-        if (!allowed(source) || source == copy || sourceStamp == null || copyStamp == null ||
+        if (!allowed(source) || !allowed(copy) || source == copy ||
+            (source.authority == copy.authority && runCatching { DocumentsContract.getDocumentId(source)==DocumentsContract.getDocumentId(copy) }.getOrDefault(false)) || sourceStamp == null || copyStamp == null ||
             !DocumentsContract.isDocumentUri(context,source)) return false
         val cr = context.contentResolver
         if (!cr.persistedUriPermissions.any { it.uri == source && it.isWritePermission }) return false
         if (stamp(context,source) != sourceStamp || stamp(context,copy) != copyStamp) return false
-        if (LocalAudioFingerprint.info(context,source)?.format != AudioConversionPolicy.Format.FLAC ||
-            LocalAudioFingerprint.info(context,copy)?.format != AudioConversionPolicy.Format.MP3) return false
+        if (audioFormat(context,source) != AudioConversionPolicy.Format.FLAC ||
+            audioFormat(context,copy) != AudioConversionPolicy.Format.MP3) return false
         val canDelete = runCatching {
             cr.query(source,arrayOf(Document.COLUMN_FLAGS),null,null,null)?.use {
                 it.moveToFirst() && it.getInt(0) and Document.FLAG_SUPPORTS_DELETE != 0

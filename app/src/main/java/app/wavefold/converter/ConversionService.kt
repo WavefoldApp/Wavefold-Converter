@@ -26,15 +26,14 @@ class ConversionService : Service() {
 
     private data class NoticeFrame(
         val processed: Int, val total: Int, val percent: Int,
-        val activeUri: String?, val activeTitle: String?, val activePercent: Int, val checking: Boolean, val checkedFiles: Int,
-        val pauseRequested: Boolean, val paused: Boolean,
-        val validating: Boolean, val validated: Int, val validationTotal: Int, val conflict:Boolean,
+        val activeUri: String?, val activeTitle: String?, val activePercent: Int,
+        val pauseRequested: Boolean, val paused: Boolean,val indexing:Boolean,val indexedNames:Int,
     ) {
         companion object {
             fun from(snapshot: QueueSnapshot, cache: BatchProgress.Companion.Cache): NoticeFrame {
                 val p = cache.from(snapshot)
                 return NoticeFrame(p.processed, p.total, p.percent,
-                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.current?.checking == true, snapshot.current?.checkedFiles ?: 0, snapshot.pauseRequested, snapshot.paused, snapshot.validating, snapshot.validated, snapshot.validationTotal,snapshot.conflict!=null)
+                    p.active?.localUri, p.active?.title, p.activePercent, snapshot.pauseRequested, snapshot.paused,snapshot.indexing,snapshot.indexedNames)
             }
         }
     }
@@ -82,7 +81,7 @@ class ConversionService : Service() {
             lastNotice = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
             releaseTree(request)
-            ConversionSession.update { it.batchFailure(getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false, validating = false) }
+            ConversionSession.update { it.batchFailure(getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false,indexing=false) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -105,37 +104,20 @@ class ConversionService : Service() {
                         ConversionSession.update {
                             BatchProgress.retire(it.copy(results = it.results + (r.song.localUri to r)),r.song)
                         }
-                        refreshNotice(force=!ConversionSession.state.value.validating)
-                    } },
-                    onDeferred = { track -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { BatchProgress.retire(it,track) }
-                    } },
-                    onValidated = { index, track -> withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { BatchProgress.retire(it.copy(validated = index + 1),track) }
-                        refreshNotice()
-                    } },
-                    onValidationFinished = { withContext(Dispatchers.Main.immediate) {
-                        ConversionSession.update { it.copy(validating = false, current = null, activeProgress = emptyMap()) }
-                        refreshNotice(true)
+                        refreshNotice(force=true)
                     } },
                     organizeLibrary = request.organizeLibrary,
                     shouldProcess = { track -> QueueMembership.contains(ConversionSession.state.value.tracks,track.localUri) },
                     cleanupVerifiedFlac = request.cleanupVerifiedFlac,
-                    verifyDuplicates = request.verifyDuplicates,
-                    resolveConflict = { conflict -> withContext(Dispatchers.Main.immediate) {
-                        val choice=CompletableDeferred<ConflictChoice>()
-                        ConversionSession.conflictDecision=choice
-                        ConversionSession.update{it.copy(conflict=conflict)}
-                        if(wakeLock.isHeld)wakeLock.release()
+                    skipExistingNames=request.skipExistingNames,
+                    onIndexProgress={count->withContext(Dispatchers.Main.immediate){
+                        ConversionSession.update{it.copy(indexing=true,indexedNames=count)}
+                        refreshNotice()
+                    }},
+                    onIndexFinished={withContext(Dispatchers.Main.immediate){
+                        ConversionSession.update{it.copy(indexing=false)}
                         refreshNotice(true)
-                        try { choice.await() }
-                        finally {
-                            ConversionSession.conflictDecision=null
-                            ConversionSession.update{it.copy(conflict=null)}
-                            if(!wakeLock.isHeld && currentCoroutineContext().isActive)wakeLock.acquire(6L*60*60*1000)
-                            refreshNotice(true)
-                        }
-                    } },
+                    }},
                     beforeTrack = { withContext(Dispatchers.Main.immediate) {
                         awaitBatchResume(ConversionSession.state,
                             onPaused = {
@@ -144,7 +126,7 @@ class ConversionService : Service() {
                                 refreshNotice(true)
                             }, onResumed = {
                                 if (!wakeLock.isHeld) wakeLock.acquire(6L * 60 * 60 * 1000)
-                                ConversionSession.update { it.copy(paused = false) }
+                                ConversionSession.update { it.copy(paused = false,indexing=false) }
                                 refreshNotice(true)
                             })
                     } })
@@ -154,8 +136,7 @@ class ConversionService : Service() {
                     else it.batchFailure(getString(R.string.failed)) }
             } catch (e: Exception) {
                 // Keep diagnostics actionable without logging file paths, tags or audio data.
-                val state=ConversionSession.state.value
-                android.util.Log.e("WavefoldConverter", "Batch failed: ${e.javaClass.simpleName}; validating=${state.validating}; validated=${state.validated}")
+                android.util.Log.e("WavefoldConverter", "Batch failed: ${e.javaClass.simpleName}")
                 ConversionSession.update { it.batchFailure(getString(R.string.failed)) }
             } finally {
                 if (lock?.isHeld == true) lock.release()
@@ -163,7 +144,7 @@ class ConversionService : Service() {
                 ConversionSession.cancel = null
                 ConversionSession.pauseChanged = null
                 ConversionSession.cancelPending = false
-                ConversionSession.update { it.copy(running = false, current = null, activeProgress = emptyMap(), pauseRequested = false, paused = false, validating = false,conflict=null) }
+                ConversionSession.update { it.copy(running = false, current = null, activeProgress = emptyMap(), pauseRequested = false, paused = false,indexing=false) }
                 pendingNotice?.cancel()
                 pendingNotice = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -188,16 +169,15 @@ class ConversionService : Service() {
         val number = NumberFormat.getIntegerInstance()
         val percent = NumberFormat.getPercentInstance()
         fun fmtPercent(value: Int) = percent.format(value / 100.0)
-        val count = if (frame.validating) "${number.format(frame.validated)}/${number.format(frame.validationTotal)}" else "${number.format(frame.processed)}/${number.format(frame.total)}"
+        val count = "${number.format(frame.processed)}/${number.format(frame.total)}"
         val stateLabel = when {
-            frame.conflict -> R.string.direct_conflict_title
             frame.paused -> R.string.queue_paused
             frame.pauseRequested -> R.string.queue_pausing
-            frame.validating || frame.checking -> R.string.duplicate_checking
+            frame.indexing -> R.string.indexing_destination
             else -> R.string.converting
         }
-        val title = if (frame.validating) "${getString(stateLabel)} · $count" else "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
-        val activeText = frame.activeTitle?.let { if (frame.checking) "$it · ${number.format(frame.checkedFiles)}" else "$it · ${fmtPercent(frame.activePercent)}" }
+        val title = "${getString(stateLabel)} · $count · ${fmtPercent(frame.percent)}"
+        val activeText = if(frame.indexing)number.format(frame.indexedNames) else frame.activeTitle?.let { "$it · ${fmtPercent(frame.activePercent)}" }
             ?: getString(R.string.queue_title)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -212,7 +192,7 @@ class ConversionService : Service() {
             .setContentText(activeText)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
-            .setProgress(100, frame.percent, frame.validating || frame.checking)
+            .setProgress(100, frame.percent, frame.indexing)
             .addAction(Notification.Action.Builder(null,
                 getString(if (frame.pauseRequested) R.string.queue_resume else R.string.queue_pause), pause).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())
@@ -227,7 +207,7 @@ class ConversionService : Service() {
         val now = SystemClock.elapsedRealtime()
         // A queue of already-converted files can complete hundreds of checks rapidly.
         // Coalesce their notification IPC; terminal conversion/paused updates stay immediate.
-        val boundary = !frame.validating && (frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri)
+        val boundary = (frame.processed != lastFrame?.processed || frame.activeUri != lastFrame?.activeUri)
         val remaining = NOTICE_INTERVAL - (now - lastNotice)
         if (force || boundary || remaining <= 0L) {
             pendingNotice?.cancel()

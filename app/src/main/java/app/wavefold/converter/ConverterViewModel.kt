@@ -28,13 +28,13 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
     private val app = application
     val state = ConversionSession.state
     private val destinationPrefs = app.getSharedPreferences("destinations", android.content.Context.MODE_PRIVATE)
-    private val mutableVerifyDuplicates=MutableStateFlow(destinationPrefs.getBoolean("verify_duplicates",true))
-    val verifyDuplicates=mutableVerifyDuplicates.asStateFlow()
-    fun setVerifyDuplicates(value:Boolean) {
+    init {destinationPrefs.edit().remove("verify_duplicates").apply()}
+    private val mutableSkipExisting=MutableStateFlow(destinationPrefs.getBoolean("skip_existing_names",false))
+    val skipExistingNames=mutableSkipExisting.asStateFlow()
+    fun setSkipExistingNames(value:Boolean){
         if(state.value.running || state.value.loading)return
-        mutableVerifyDuplicates.value=value
-        destinationPrefs.edit().putBoolean("verify_duplicates",value).apply()
-        if(!value)DestinationIndexWarmup.cancel()
+        mutableSkipExisting.value=value
+        destinationPrefs.edit().putBoolean("skip_existing_names",value).apply()
     }
     private val destinationFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     private fun destinationPreference(organize: Boolean) = if (organize) "wavefold_library" else "folder"
@@ -87,12 +87,6 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old.uri), destinationFlags) }
         }
         ConversionSession.update { it.copy(error = null) }
-        prepareDestination(organizeLibrary)
-    }
-
-    fun prepareDestination(organizeLibrary: Boolean) {
-        val tree = mutableDestinations.value[organizeLibrary]?.uri?.let(Uri::parse) ?: return
-        if (mutableVerifyDuplicates.value && hasTreeGrant(tree)) DestinationIndexWarmup.prepare(viewModelScope,app,tree,state.value.target)
     }
 
     fun startSelected(organizeLibrary: Boolean, cleanupVerifiedFlac: Boolean = false): Boolean {
@@ -104,7 +98,6 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             ConversionSession.update { it.copy(error = app.getString(R.string.queue_destination_error)) }
             return false
         }
-        DestinationIndexWarmup.cancel()
         start(tree, organizeLibrary, cleanupVerifiedFlac)
         return state.value.running
     }
@@ -125,6 +118,73 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
         ConversionSession.update {
             it.copy(tracks = it.tracks.filterNot { t -> t.localUri == track.localUri },
                 results = it.results - track.localUri, error = null)
+        }
+    }
+
+    fun removeConvertedOriginals(tracks:List<Track>) {
+        val s=state.value
+        if(s.running || s.loading)return
+        val eligible=tracks.mapNotNull { track ->
+            s.results[track.localUri]?.takeIf { it.state==LocalAudioConverter.State.SAVED &&
+                !it.originalRemoved && it.cleanupReceipt!=null }
+        }
+        if(eligible.isEmpty())return
+        ConversionSession.update { it.copy(loading=true) }
+        viewModelScope.launch(start=CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(Dispatchers.IO+NonCancellable) {
+                    for(result in eligible) {
+                        val receipt=requireNotNull(result.cleanupReceipt)
+                        val removed=LocalDocuments.cleanupConvertedFlac(app,Uri.parse(result.song.localUri),receipt)
+                        withContext(Dispatchers.Main.immediate) {
+                            ConversionSession.update { current ->
+                                current.copy(results=current.results+(result.song.localUri to result.copy(cleanupRequested=true,
+                                    originalRemoved=removed,cleanupReceipt=receipt.takeUnless{removed})))
+                            }
+                        }
+                    }
+                }
+            } finally {ConversionSession.update{it.copy(loading=false)}}
+        }
+    }
+
+    fun deleteUnconvertedOriginals(tracks:List<Track>) {
+        val s=state.value
+        if(s.loading)return
+        val wanted=tracks.mapTo(HashSet()){it.localUri}
+        val eligible=s.tracks.filter{it.localUri in wanted && s.phase(it).unconverted &&
+            (!s.running || it.localUri in s.results) && s.progressFor(it)==null}
+        if(eligible.isEmpty())return
+        ConversionSession.update {it.copy(loading=true,cleanupError=null)}
+        viewModelScope.launch(start=CoroutineStart.UNDISPATCHED) {
+            val deleted=HashSet<String>()
+            try {
+                withContext(Dispatchers.IO+NonCancellable) {
+                    for(track in eligible) {
+                        if(LocalDocuments.deleteSelectedOriginal(app,Uri.parse(track.localUri),track.selectedStamp)){
+                            deleted.add(track.localUri)
+                            release(track.localUri)
+                        }
+                    }
+                }
+            } finally {
+                ConversionSession.update {it.copy(tracks=it.tracks.filterNot{t->t.localUri in deleted},
+                    results=it.results.filterKeys{k->k !in deleted},loading=false,
+                    cleanupError=if(deleted.size<eligible.size)app.getString(R.string.delete_original_retained)else null)}
+            }
+        }
+    }
+
+    fun clearUnconverted() {
+        val s=state.value
+        if(s.running || s.loading)return
+        val remove=s.tracks.filter { s.phase(it).unconverted }
+        if(remove.isEmpty())return
+        val ids=remove.mapTo(HashSet()){it.localUri}
+        ConversionSession.update { it.copy(tracks=it.tracks.filterNot{t->t.localUri in ids},results=it.results.filterKeys{k->k !in ids},loading=true) }
+        viewModelScope.launch(start=CoroutineStart.UNDISPATCHED) {
+            try {withContext(Dispatchers.IO+NonCancellable){remove.forEach{release(it.localUri)}}}
+            finally {ConversionSession.update{it.copy(loading=false)}}
         }
     }
 
@@ -176,14 +236,9 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
                             val albumArtist=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf(String::isNotEmpty)
                             val artist=metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                                 ?.trim()?.takeIf(String::isNotEmpty) ?:albumArtist
-                            val hints=sourceInfo?.stamp?.let { stamp ->
-                                ImportedTrackHints(albumArtist,metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),stamp)
-                                    .takeIf{LocalDocuments.stamp(app,uri)==stamp}
-                            }
-                            Track(title,uri.toString(),artist,hints)
-                        } catch(_:OutOfMemoryError){Track(fileName,uri.toString())}
-                        catch(_:Exception){Track(fileName,uri.toString())}
+                            Track(title,uri.toString(),artist,sourceInfo?.stamp)
+                        } catch(_:OutOfMemoryError){Track(fileName,uri.toString(),selectedStamp=sourceInfo?.stamp)}
+                        catch(_:Exception){Track(fileName,uri.toString(),selectedStamp=sourceInfo?.stamp)}
                         finally {runCatching{metadata.release()}}
                     }
                     // Two limited workers keep SAF/metadata requests moving while
@@ -227,26 +282,24 @@ internal class ConverterViewModel(application: Application) : AndroidViewModel(a
             return
         }
         val destinationKey = "$organizeLibrary:$tree"
-        val verify=mutableVerifyDuplicates.value
-        val cleanup=verify && cleanupVerifiedFlac
+        val cleanup=cleanupVerifiedFlac && snapshot.target==AudioConversionPolicy.Format.MP3
         val previous = snapshot.resultsFor(tree.toString(),organizeLibrary)
-        val active = snapshot.tracks.filter { !completeFor(previous[it.localUri],cleanup,verify) }
+        val active = snapshot.tracks.filter { !completeFor(previous[it.localUri]) }
         if (active.isEmpty()) {
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
             return
         }
         ConversionSession.cancelPending = false
-        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanup,verify)
-        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, batchFailed=false, error = null, current = null, activeProgress = emptyMap(),
-            destinationKey = destinationKey, validating = verify, validationTotal = if(verify)active.size else 0, validated = 0, conflict=null, results = previous.filterValues { completeFor(it,cleanup,verify) }) }
+        ConversionSession.pending = BatchRequest(active, snapshot.target, tree, !already, organizeLibrary, cleanup,mutableSkipExisting.value)
+        ConversionSession.update { s -> s.copy(running = true, pauseRequested = false, paused = false, cancelled = false, batchFailed=false, error = null, cleanupError=null,current = null, activeProgress = emptyMap(),
+            destinationKey = destinationKey, indexing=mutableSkipExisting.value,indexedNames=0, results = previous.filterValues { completeFor(it) }) }
         try { app.startForegroundService(Intent(app, ConversionService::class.java)) }
         catch (_: Exception) {
             ConversionSession.pending = null
             if (!already) runCatching { app.contentResolver.releasePersistableUriPermission(tree, flags) }
-            ConversionSession.update { it.batchFailure(app.getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false, validating = false) }
+            ConversionSession.update { it.batchFailure(app.getString(R.string.failed)).copy(running = false, pauseRequested = false, paused = false,indexing=false) }
         }
     }
-    fun decideConflict(choice:ConflictChoice)=ConversionSession.decideConflict(choice)
     fun togglePause() = ConversionSession.requestPause(!state.value.pauseRequested)
 
     fun cancel() {

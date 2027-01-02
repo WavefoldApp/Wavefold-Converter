@@ -3,16 +3,10 @@ package app.wavefold.converter
 import java.io.InputStream
 import java.security.MessageDigest
 
-/** Exact compressed-file identity. A prior decoded match is reusable only when BOTH
- * complete file digests still match. A title, timestamp or partial digest is never proof. */
+/** Exact byte integrity of the newly staged/exported file before FLAC cleanup. */
 internal object VerifiedContent {
-    const val VERSION = 1
-    const val HEX_LENGTH = 64
-    private const val MAX_BYTES = 512L * 1024 * 1024
-    data class Proof(val source: String, val destination: String) {
-        fun valid() = isDigest(source) && isDigest(destination)
-    }
-    fun isDigest(value: String) = value.length == HEX_LENGTH && value.all { it in '0'..'9' || it in 'a'..'f' }
+    private const val HEX_LENGTH=64
+    private const val MAX_BYTES=512L*1024*1024
     fun hash(input: InputStream, expected: Long, checkCancelled: () -> Unit = {}): String? {
         if (expected !in 1..MAX_BYTES) return null
         val md = MessageDigest.getInstance("SHA-256")
@@ -33,6 +27,4 @@ internal object VerifiedContent {
             for (b in md.digest()) { val n = b.toInt() and 255; append(hex[n ushr 4]); append(hex[n and 15]) }
         }
     }
-    fun matches(proof: Proof, source: String?, destination: String?) =
-        proof.valid() && source != null && destination != null && proof.source == source && proof.destination == destination
 }

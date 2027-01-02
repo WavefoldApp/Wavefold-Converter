@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Usuń z kolejki</string>
+    <string name="flac_cleanup">Usuń oryginalny FLAC po konwersji</string>
+    <string name="flac_cleanup_warning">Tylko potwierdzone kopie MP3. Oryginały FLAC zostaną trwale usunięte; MP3 ma niższą jakość.</string>
+    <string name="flac_original_removed">Oryginał FLAC usunięty</string>
+    <string name="flac_original_retained">Oryginał zachowany: brak weryfikacji lub uprawnień</string>
+    <string name="clear_unconverted">Usuń nieprzekonwertowane z kolejki</string>
+    <string name="skip_existing_names">Pomiń istniejące pliki</string>
+    <string name="skip_existing_hint">Sprawdza nazwy w folderach, nie dźwięk. Różne utwory o tej samej nazwie mogą zostać pominięte.</string>
+    <string name="indexing_destination">Sprawdzanie nazw docelowych…</string>
+    <string name="destination_exists">Nazwa już istnieje w miejscu docelowym</string>
+    <string name="delete_original_file">Usuń oryginalny plik na stałe</string>
+    <string name="delete_original_warning">Brak nowej zweryfikowanej kopii. Wybrane oryginały zostaną trwale usunięte. Kontynuuj tylko jeśli nie są potrzebne.</string>
+    <string name="delete_original_retained">Niektóre oryginały zachowano z powodu braku potwierdzenia uprawnień lub tożsamości.</string>
+</resources>

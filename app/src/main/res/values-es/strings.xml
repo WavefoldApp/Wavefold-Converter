@@ -13,12 +13,4 @@
     <string name="untitled">Archivo de audio</string>
     <string name="local_only_rejected">Se omitieron %1$d archivos: selecciona audio guardado en este dispositivo.</string>
     <string name="offline_footer">Conversión local · Sin cuenta · Sin subidas</string>
-    <string name="direct_verify">Verificar duplicados</string>
-    <string name="direct_verify_hint">Desactivado: compara solo nombres, incluso en subcarpetas. Se conservan los originales.</string>
-    <string name="direct_conflict_title">El archivo ya existe</string>
-    <string name="direct_conflict_hint">El nombre coincide, pero el audio puede ser diferente. Elige qué hacer con este archivo.</string>
-    <string name="direct_replace">Reemplazar archivo existente</string>
-    <string name="direct_keep_both">Conservar ambos archivos</string>
-    <string name="direct_skip">Omitir este archivo</string>
-    <string name="direct_skipped">Omitido por ti</string>
 </resources>

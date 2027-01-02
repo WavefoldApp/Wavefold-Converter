@@ -13,12 +13,4 @@
     <string name="untitled">Аудіофайл</string>
     <string name="local_only_rejected">Пропущено файлів: %1$d. Виберіть аудіо на цьому пристрої.</string>
     <string name="offline_footer">Локальна конвертація · Без облікового запису · Без надсилання</string>
-    <string name="direct_verify">Перевіряти дублікати</string>
-    <string name="direct_verify_hint">Вимкнено: порівнюються лише назви, включно з підпапками. Оригінали зберігаються.</string>
-    <string name="direct_conflict_title">Файл уже існує</string>
-    <string name="direct_conflict_hint">Назва збігається, але звук може відрізнятися. Виберіть дію для файлу.</string>
-    <string name="direct_replace">Замінити наявний файл</string>
-    <string name="direct_keep_both">Зберегти обидва файли</string>
-    <string name="direct_skip">Пропустити цей файл</string>
-    <string name="direct_skipped">Пропущено вами</string>
 </resources>

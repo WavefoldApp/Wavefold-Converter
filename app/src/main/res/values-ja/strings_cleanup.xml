@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">キューから削除</string>
+    <string name="flac_cleanup">変換後に元のFLACを削除</string>
+    <string name="flac_cleanup_warning">確認済みのMP3コピーのみ。FLAC原本は完全に削除されます。MP3は音質が低くなります。</string>
+    <string name="flac_original_removed">FLAC原本を削除しました</string>
+    <string name="flac_original_retained">原本を保持しました：確認または権限なし</string>
+    <string name="clear_unconverted">未変換の曲をキューから削除</string>
+    <string name="skip_existing_names">既存ファイルをスキップ</string>
+    <string name="skip_existing_hint">フォルダ内の名前だけを確認します。同名の別の曲もスキップされることがあります。</string>
+    <string name="indexing_destination">出力先のファイル名を確認中…</string>
+    <string name="destination_exists">出力先に同名ファイルがあります</string>
+    <string name="delete_original_file">元のファイルを完全に削除</string>
+    <string name="delete_original_warning">検証済みの新しいコピーがありません。選んだ元ファイルは完全に削除されます。不要な場合のみ続けてください。</string>
+    <string name="delete_original_retained">権限または識別情報を確認できない元ファイルは保持しました。</string>
+</resources>

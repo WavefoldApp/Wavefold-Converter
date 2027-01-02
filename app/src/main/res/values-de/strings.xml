@@ -13,12 +13,4 @@
     <string name="untitled">Audiodatei</string>
     <string name="local_only_rejected">%1$d Dateien übersprungen: Wähle Audio auf diesem Gerät.</string>
     <string name="offline_footer">Konvertierung auf dem Gerät · Kein Konto · Keine Uploads</string>
-    <string name="direct_verify">Duplikate prüfen</string>
-    <string name="direct_verify_hint">Aus: Vergleicht nur Dateinamen, auch in Unterordnern. Originale bleiben erhalten.</string>
-    <string name="direct_conflict_title">Datei existiert bereits</string>
-    <string name="direct_conflict_hint">Der Name stimmt überein, der Ton kann abweichen. Wähle eine Aktion für diese Datei.</string>
-    <string name="direct_replace">Vorhandene Datei ersetzen</string>
-    <string name="direct_keep_both">Beide Dateien behalten</string>
-    <string name="direct_skip">Diese Datei überspringen</string>
-    <string name="direct_skipped">Von dir übersprungen</string>
 </resources>

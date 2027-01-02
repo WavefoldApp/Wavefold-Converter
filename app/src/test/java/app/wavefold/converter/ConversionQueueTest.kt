@@ -3,6 +3,7 @@ package app.wavefold.converter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConversionQueueTest {
@@ -51,38 +52,28 @@ class ConversionQueueTest {
         val items=(1..163).map{Track("Track $it","content://media/$it")}
         val target="content://local/tree/folder"
         val failed=QueueSnapshot(tracks=items,target=AudioConversionPolicy.Format.MP3,
-            destinationKey="true:$target",running=true,validating=true,validationTotal=163)
-            .batchFailure("Failed").copy(running=false,validating=false)
+            destinationKey="true:$target",running=true)
+            .batchFailure("Failed").copy(running=false)
         assertTrue(failed.batchFailed)
         assertFalse(failed.cancelled)
         assertTrue(failed.results.isEmpty())
         assertEquals(163,failed.tracks.size)
         assertEquals(0,BatchProgress.from(failed).processed)
         assertTrue(items.all{failed.phase(it)==QueuePhase.STOPPED})
-        assertTrue(failed.hasWorkFor(target,true,cleanup=true))
+        assertTrue(failed.hasWorkFor(target,true))
         assertTrue(failed.batchCancellation().cancelled)
         assertFalse(failed.batchCancellation().batchFailed)
     }
-    @Test fun failureAndRetryPreserveCompletedAndAlreadyRemovedOriginals(){
-        val completed=LocalAudioConverter.Result(first,LocalAudioConverter.State.ALREADY_CONVERTED,
-            "Artist/Album/copy.mp3",cleanupRequested=true,originalRemoved=true,cleanupEligible=true)
+    @Test fun retryPreservesSavedExportsAndRemovedOriginals(){
+        val completed=LocalAudioConverter.Result(first,LocalAudioConverter.State.SAVED,
+            "Artist/Album/copy.mp3",cleanupRequested=true,originalRemoved=true)
         val failed=selected.copy(results=mapOf(first.localUri to completed)).batchFailure("Failed")
-        assertEquals(QueuePhase.DUPLICATE,failed.phase(first))
+        assertEquals(QueuePhase.SAVED,failed.phase(first))
         assertEquals(QueuePhase.STOPPED,failed.phase(second))
-        assertTrue(completeFor(failed.results[first.localUri],cleanup=true))
-        assertFalse(completeFor(failed.results[second.localUri],cleanup=true))
+        assertTrue(completeFor(failed.results[first.localUri]))
+        assertFalse(completeFor(failed.results[second.localUri]))
+        assertTrue(failed.resultsFor("different",false).containsKey(first.localUri))
     }
-    @Test fun destinationDuplicatesAreTerminalButNotReportedAsNewConversions() {
-        val target = "content://local/tree/folder"
-        val duplicate = LocalAudioConverter.Result(first, LocalAudioConverter.State.ALREADY_CONVERTED, "Artist/Album/renamed.flac")
-        val state = QueueSnapshot(tracks = listOf(first), destinationKey = "true:$target", results = mapOf(first.localUri to duplicate))
-        assertEquals(QueuePhase.DUPLICATE,state.phase(first))
-        assertFalse(state.hasWorkFor(target,true))
-        assertTrue(state.hasWorkFor(target,false))
-        assertEquals(1,BatchProgress.from(state).processed)
-        assertEquals(0,BatchProgress.from(state).saved)
-    }
-
     @Test fun waitingTrackCanBeRemovedDuringBatchButActiveCannot() {
         val active = selected.copy(running = true,current = LocalAudioConverter.Progress(1,2,first,0.5f))
         assertFalse(active.canRemove(first))
@@ -92,28 +83,11 @@ class ConversionQueueTest {
         assertEquals(1,BatchProgress.from(removed).total)
     }
 
-    @Test fun occupiedNamesAreBlockedWithoutClaimingAudioMatch() {
-        val conflict = LocalAudioConverter.Result(first,LocalAudioConverter.State.DESTINATION_CONFLICT,"02. Alive.mp3")
-        val state = selected.copy(results=mapOf(first.localUri to conflict))
-        assertEquals(QueuePhase.CONFLICT,state.phase(first))
-        assertFalse(conflict.originalRemoved)
-        assertEquals(0,BatchProgress.from(state).saved)
+    @Test fun onlySavedFilesAreTerminalForRetry() {
+        for(state in LocalAudioConverter.State.entries) {
+            assertEquals(state==LocalAudioConverter.State.SAVED,completeFor(LocalAudioConverter.Result(first,state)))
+        }
     }
-
-    @Test fun conflictCanBeRetriedAndCleanupCanBeEnabledAfterDetection() {
-        val folder="content://local/tree/folder"
-        val conflict=LocalAudioConverter.Result(first,LocalAudioConverter.State.DESTINATION_CONFLICT)
-        val base=QueueSnapshot(tracks=listOf(first),destinationKey="true:$folder")
-        assertTrue(base.copy(results=mapOf(first.localUri to conflict)).hasWorkFor(folder,true))
-        val duplicate=LocalAudioConverter.Result(first,LocalAudioConverter.State.ALREADY_CONVERTED,cleanupEligible=true)
-        val detected=base.copy(results=mapOf(first.localUri to duplicate))
-        assertFalse(detected.hasWorkFor(folder,true))
-        assertTrue(detected.hasWorkFor(folder,true,cleanup=true))
-        val removed=detected.copy(results=mapOf(first.localUri to duplicate.copy(originalRemoved=true,cleanupRequested=true)))
-        assertFalse(removed.hasWorkFor(folder,true,cleanup=true))
-        assertFalse(removed.hasWorkFor("other",false))
-    }
-
     @Test fun rejectedOrFailedAreNeverMarkedSaved() {
         mapOf(LocalAudioConverter.State.SAME_FORMAT to QueuePhase.SKIPPED,
               LocalAudioConverter.State.UNSUPPORTED to QueuePhase.UNSUPPORTED,
@@ -122,5 +96,23 @@ class ConversionQueueTest {
             assertEquals(expected, state.phase(first))
             assertEquals(0f, state.fraction(first))
         }
+    }
+    @Test fun queueMembershipUpdatesWhenRowsRemoved() {
+        val tracks=(1..10000).map{Track("Track $it","file/$it")}
+        assertTrue(QueueMembership.contains(tracks,"file/9999"))
+        val next=tracks.filterNot{it.localUri=="file/9999"}
+        assertFalse(QueueMembership.contains(next,"file/9999"))
+        assertTrue(QueueMembership.contains(next,"file/10000"))
+    }
+    @Test fun occupiedNameIsNotSavedAndCanRetryWithSkipDisabled(){
+        val folder="content://local/tree/folder"
+        val result=LocalAudioConverter.Result(first,LocalAudioConverter.State.DESTINATION_EXISTS,"Artist/Album/song.mp3")
+        val state=selected.copy(destinationKey="true:$folder",results=mapOf(first.localUri to result))
+        assertEquals(QueuePhase.EXISTS,state.phase(first))
+        assertTrue(state.phase(first).unconverted)
+        assertFalse(result.originalRemoved)
+        assertNull(result.cleanupReceipt)
+        assertTrue(state.hasWorkFor(folder,true))
+        assertEquals(0,BatchProgress.from(state).saved)
     }
 }

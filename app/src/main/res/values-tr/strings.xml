@@ -13,12 +13,4 @@
     <string name="untitled">Ses dosyası</string>
     <string name="local_only_rejected">%1$d dosya atlandı: bu cihazdaki ses dosyalarını seçin.</string>
     <string name="offline_footer">Yerel dönüştürme · Hesap yok · Yükleme yok</string>
-    <string name="direct_verify">Yinelenenleri denetle</string>
-    <string name="direct_verify_hint">Kapalı: alt klasörler dahil yalnızca dosya adları karşılaştırılır. Orijinaller korunur.</string>
-    <string name="direct_conflict_title">Dosya zaten var</string>
-    <string name="direct_conflict_hint">Ad aynı ancak ses farklı olabilir. Bu dosya için ne yapılacağını seçin.</string>
-    <string name="direct_replace">Mevcut dosyayı değiştir</string>
-    <string name="direct_keep_both">İki dosyayı da tut</string>
-    <string name="direct_skip">Bu dosyayı atla</string>
-    <string name="direct_skipped">Sizin tarafınızdan atlandı</string>
 </resources>

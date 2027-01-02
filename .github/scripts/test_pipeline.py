@@ -242,25 +242,25 @@ class RepositoryPolicyTests(unittest.TestCase):
         self.assertIn("organizeLibrary", converter)
         self.assertNotIn("Environment.getExternalStorageDirectory", output)
 
-    def test_duplicate_collision_and_opt_in_cleanup_are_separate(self):
+    def test_direct_conversion_and_opt_in_cleanup_are_separate(self):
         source = ROOT / "app/src/main/java/app/wavefold/converter"
         converter = (source / "LocalAudioConverter.kt").read_text()
         output = (source / "LibraryOutput.kt").read_text()
         docs = (source / "LocalDocuments.kt").read_text()
         self.assertIn("cleanupVerifiedFlac: Boolean = false", converter)
-        self.assertIn("clean && !duplicate.sameDocument", converter)
-        self.assertIn("State.DESTINATION_CONFLICT", converter)
-        self.assertIn("LibraryPathPolicy.CollisionMatcher(name)", output)
-        self.assertIn("checkCollision(folder,filename,guard)", output)
-        self.assertLess(output.index("checkCollision(folder,filename,guard)"), output.index("DocumentsContract.createDocument(cr,folder.uri,target.mime,filename)"))
-        self.assertIn("check(!guard.contains(id))", output)
-        self.assertIn("check(empty)", output)
-        self.assertNotIn("fileNameFromNormalizedNames", output)
+        self.assertIn("BatchQueue(File(batchDir", converter)
+        self.assertIn("exports.withLock", converter)
+        self.assertIn("runEncodingGroup(ready,parallel)", converter)
+        self.assertNotIn("DestinationDuplicates", converter)
+        self.assertNotIn("scanFolder(", output)
+        self.assertIn("check(!sameDocument(original,scoped))", output)
+        self.assertIn("documentSize(context,scoped)==0L", output)
         self.assertIn("stamp(context,source) != sourceStamp", docs)
         self.assertIn("stamp(context,copy) != copyStamp", docs)
         self.assertIn("Document.FLAG_SUPPORTS_DELETE", docs)
         self.assertIn("it.uri == source && it.isWritePermission", docs)
-        self.assertIn("!shouldProcess(song)", converter)
+        self.assertIn("if(clean)receipt?.let", converter)
+        self.assertIn("verifiedHash(context,copy,receipt.copy)!=receipt.digest", docs)
 
     def test_workflow_pull_requests_cannot_sign_or_publish(self):
         workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()

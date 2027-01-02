@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">นำออกจากคิว</string>
+    <string name="flac_cleanup">ลบ FLAC ต้นฉบับหลังแปลง</string>
+    <string name="flac_cleanup_warning">เฉพาะสำเนา MP3 ที่ยืนยันแล้ว ต้นฉบับ FLAC จะถูกลบถาวร และ MP3 มีคุณภาพต่ำกว่า</string>
+    <string name="flac_original_removed">ลบ FLAC ต้นฉบับแล้ว</string>
+    <string name="flac_original_retained">เก็บต้นฉบับไว้: ไม่สามารถตรวจสอบหรือไม่มีสิทธิ์</string>
+    <string name="clear_unconverted">นำไฟล์ที่ไม่ได้แปลงออกจากคิว</string>
+    <string name="skip_existing_names">ข้ามไฟล์ที่มีอยู่</string>
+    <string name="skip_existing_hint">ตรวจสอบชื่อไฟล์ในโฟลเดอร์ ไม่ใช่เสียง เพลงต่างกันที่ชื่อเหมือนกันอาจถูกข้าม</string>
+    <string name="indexing_destination">กำลังตรวจสอบชื่อปลายทาง…</string>
+    <string name="destination_exists">มีชื่อนี้ในปลายทางแล้ว</string>
+    <string name="delete_original_file">ลบไฟล์ต้นฉบับถาวร</string>
+    <string name="delete_original_warning">ไม่มีสำเนาใหม่ที่ตรวจสอบแล้ว ไฟล์ต้นฉบับที่เลือกจะถูกลบถาวร ดำเนินการเฉพาะเมื่อไม่ต้องการอีกต่อไป</string>
+    <string name="delete_original_retained">เก็บต้นฉบับบางไฟล์ไว้เนื่องจากยืนยันสิทธิ์หรือข้อมูลไฟล์ไม่ได้</string>
+</resources>

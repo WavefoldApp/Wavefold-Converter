@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Убрать из очереди</string>
+    <string name="flac_cleanup">Удалить исходный FLAC после конвертации</string>
+    <string name="flac_cleanup_warning">Только подтверждённые копии MP3. Оригиналы FLAC будут удалены навсегда; качество MP3 ниже.</string>
+    <string name="flac_original_removed">Оригинал FLAC удалён</string>
+    <string name="flac_original_retained">Оригинал сохранён: нет проверки или разрешения</string>
+    <string name="clear_unconverted">Убрать непреобразованные из очереди</string>
+    <string name="skip_existing_names">Пропускать существующие файлы</string>
+    <string name="skip_existing_hint">Проверяются имена в папках, а не аудио. Разные треки с одинаковыми именами могут быть пропущены.</string>
+    <string name="indexing_destination">Проверка имён в папке назначения…</string>
+    <string name="destination_exists">Имя уже существует в месте назначения</string>
+    <string name="delete_original_file">Удалить исходный файл навсегда</string>
+    <string name="delete_original_warning">Нет новой проверенной копии. Выбранные оригиналы будут удалены навсегда. Продолжайте, только если они больше не нужны.</string>
+    <string name="delete_original_retained">Некоторые оригиналы сохранены: не удалось подтвердить разрешение или идентичность.</string>
+</resources>

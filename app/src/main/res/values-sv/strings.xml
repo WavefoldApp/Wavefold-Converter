@@ -13,12 +13,4 @@
     <string name="untitled">Ljudfil</string>
     <string name="local_only_rejected">%1$d filer hoppades över: välj ljud som lagras på enheten.</string>
     <string name="offline_footer">Lokal konvertering · Inget konto · Inga uppladdningar</string>
-    <string name="direct_verify">Kontrollera dubbletter</string>
-    <string name="direct_verify_hint">Av: jämför bara filnamn, även i undermappar. Originalen behålls.</string>
-    <string name="direct_conflict_title">Filen finns redan</string>
-    <string name="direct_conflict_hint">Namnet matchar men ljudet kan skilja sig. Välj vad som ska göras.</string>
-    <string name="direct_replace">Ersätt befintlig fil</string>
-    <string name="direct_keep_both">Behåll båda filerna</string>
-    <string name="direct_skip">Hoppa över filen</string>
-    <string name="direct_skipped">Överhoppad av dig</string>
 </resources>

@@ -13,12 +13,4 @@
     <string name="untitled">Berkas audio</string>
     <string name="local_only_rejected">%1$d berkas dilewati: pilih audio yang tersimpan di perangkat ini.</string>
     <string name="offline_footer">Konversi di perangkat · Tanpa akun · Tanpa unggahan</string>
-    <string name="direct_verify">Periksa duplikat</string>
-    <string name="direct_verify_hint">Nonaktif: hanya membandingkan nama file, termasuk subfolder. File asli dipertahankan.</string>
-    <string name="direct_conflict_title">File sudah ada</string>
-    <string name="direct_conflict_hint">Namanya sama, tetapi audio mungkin berbeda. Pilih tindakan untuk file ini.</string>
-    <string name="direct_replace">Ganti file yang ada</string>
-    <string name="direct_keep_both">Simpan kedua file</string>
-    <string name="direct_skip">Lewati file ini</string>
-    <string name="direct_skipped">Dilewati oleh Anda</string>
 </resources>

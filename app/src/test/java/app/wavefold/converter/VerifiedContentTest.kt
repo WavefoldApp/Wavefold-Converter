@@ -8,19 +8,14 @@ import org.junit.Test
 
 class VerifiedContentTest {
     private fun hash(bytes:ByteArray)=VerifiedContent.hash(ByteArrayInputStream(bytes),bytes.size.toLong())!!
-    @Test fun fullDigestChecksEveryByteAndRejectsChangedOrMissingInputs(){
-        val source=ByteArray(240_000){(it%251).toByte()}
-        val destination=ByteArray(180_000){(it%41).toByte()}
-        val proof=VerifiedContent.Proof(hash(source),hash(destination))
-        assertEquals(MessageDigest.getInstance("SHA-256").digest(source).joinToString(""){"%02x".format(it.toInt() and 255)},proof.source)
-        assertTrue(VerifiedContent.matches(proof,hash(source),hash(destination)))
-        source[source.lastIndex]=(source.last()+1).toByte()
-        assertFalse(VerifiedContent.matches(proof,hash(source),hash(destination)))
-        source[source.lastIndex]=(source.last()-1).toByte()
-        destination[destination.lastIndex]=(destination.last()+1).toByte()
-        assertFalse(VerifiedContent.matches(proof,hash(source),hash(destination)))
-        assertFalse(VerifiedContent.matches(proof,hash(source),null))
-        assertFalse(VerifiedContent.matches(VerifiedContent.Proof("bad",proof.destination),"bad",proof.destination))
+    @Test fun fullDigestChecksEveryByteOfNewlyExportedFile(){
+        val staged=ByteArray(180_000){(it%41).toByte()}
+        val copy=staged.copyOf()
+        val digest=hash(staged)
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(staged).joinToString(""){"%02x".format(it.toInt() and 255)},digest)
+        assertEquals(digest,hash(copy))
+        copy[copy.lastIndex]=(copy.last()+1).toByte()
+        assertNotEquals(digest,hash(copy))
     }
     @Test fun incompleteUnboundedAndNonProgressingStreamsCannotProveMatch(){
         val data=ByteArray(1024)

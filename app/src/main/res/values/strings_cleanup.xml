@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Remove from queue</string>
+    <string name="flac_cleanup">Delete original FLAC after conversion</string>
+    <string name="flac_cleanup_warning">Only newly converted and verified MP3 files. FLAC originals will be permanently deleted; MP3 has lower quality.</string>
+    <string name="flac_original_removed">FLAC original removed</string>
+    <string name="flac_original_retained">Original kept: verification or permission unavailable</string>
+    <string name="clear_unconverted">Clear unconverted from queue</string>
+    <string name="skip_existing_names">Skip existing files</string>
+    <string name="skip_existing_hint">Checks names across destination folders, not audio. Different recordings with the same name may be skipped.</string>
+    <string name="indexing_destination">Checking destination names…</string>
+    <string name="destination_exists">Name already exists in destination</string>
+    <string name="delete_original_file">Delete original file permanently</string>
+    <string name="delete_original_warning">No verified new copy exists. The selected originals will be permanently deleted. Continue only if you no longer need them.</string>
+    <string name="delete_original_retained">Some originals were kept because permission or file identity could not be confirmed.</string>
+</resources>

@@ -13,12 +13,4 @@
     <string name="untitled">Audiobestand</string>
     <string name="local_only_rejected">%1$d bestanden overgeslagen: kies audio op dit apparaat.</string>
     <string name="offline_footer">Lokale conversie · Geen account · Geen uploads</string>
-    <string name="direct_verify">Duplicaten controleren</string>
-    <string name="direct_verify_hint">Uit: vergelijkt alleen namen, ook in submappen. Originelen blijven behouden.</string>
-    <string name="direct_conflict_title">Bestand bestaat al</string>
-    <string name="direct_conflict_hint">De naam komt overeen, maar de audio kan verschillen. Kies wat je wilt doen.</string>
-    <string name="direct_replace">Bestaand bestand vervangen</string>
-    <string name="direct_keep_both">Beide bestanden behouden</string>
-    <string name="direct_skip">Dit bestand overslaan</string>
-    <string name="direct_skipped">Door jou overgeslagen</string>
 </resources>

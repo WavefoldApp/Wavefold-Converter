@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Kuyruktan kaldır</string>
+    <string name="flac_cleanup">Dönüştürme sonrası orijinal FLAC dosyasını sil</string>
+    <string name="flac_cleanup_warning">Yalnız doğrulanmış MP3 kopyaları. FLAC orijinalleri kalıcı olarak silinir; MP3 daha düşük kalitededir.</string>
+    <string name="flac_original_removed">FLAC orijinali kaldırıldı</string>
+    <string name="flac_original_retained">Orijinal korundu: doğrulama veya izin yok</string>
+    <string name="clear_unconverted">Dönüştürülmeyenleri kuyruktan kaldır</string>
+    <string name="skip_existing_names">Var olan dosyaları atla</string>
+    <string name="skip_existing_hint">Klasörlerdeki adları kontrol eder, sesi değil. Aynı adlı farklı parçalar atlanabilir.</string>
+    <string name="indexing_destination">Hedef dosya adları kontrol ediliyor…</string>
+    <string name="destination_exists">Ad hedefte zaten var</string>
+    <string name="delete_original_file">Orijinal dosyayı kalıcı olarak sil</string>
+    <string name="delete_original_warning">Doğrulanmış yeni kopya yok. Seçilen orijinaller kalıcı olarak silinecek. Yalnız artık gerekmiyorsa devam edin.</string>
+    <string name="delete_original_retained">İzin veya dosya kimliği doğrulanamadığı için bazı orijinaller korundu.</string>
+</resources>

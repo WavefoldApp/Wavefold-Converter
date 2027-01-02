@@ -158,13 +158,14 @@ private class LocalAudioPicker : ActivityResultContracts.OpenMultipleDocuments()
 private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, changeTheme: (ConverterTheme) -> Unit) {
     val c = LocalPalette.current
     val s by vm.state.collectAsState()
-    val verifyDuplicates by vm.verifyDuplicates.collectAsState()
+    val skipExistingNames by vm.skipExistingNames.collectAsState()
     val context = LocalContext.current
     val updates by AppUpdates.state.collectAsState()
     var page by rememberSaveable { mutableStateOf(Page.CONVERTER) }
     // Keep each section independent across navigation, recomposition and activity recreation.
     var queueExpanded by rememberSaveable { mutableStateOf(true) }
     var convertedExpanded by rememberSaveable { mutableStateOf(true) }
+    var unconvertedExpanded by rememberSaveable { mutableStateOf(true) }
     BackHandler(enabled = page.isSettingsDetail) { page = Page.SETTINGS }
     var organize by rememberSaveable { mutableStateOf(false) }
     var pickedMode by rememberSaveable { mutableStateOf(false) }
@@ -174,9 +175,6 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     var askCleanup by rememberSaveable { mutableStateOf(false) }
     val destinations by vm.destinations.collectAsState()
     val selected = destinations[organize]
-    LaunchedEffect(selected?.uri, s.target, s.tracks.isNotEmpty(), s.running, verifyDuplicates) {
-        if (!s.running && verifyDuplicates) vm.prepareDestination(organize)
-    }
     val files = rememberLauncherForActivityResult(LocalAudioPicker()) { vm.select(it) }
     val folder = rememberLauncherForActivityResult(LocalFolderPicker()) { uri ->
         if (uri != null) vm.selectDestination(uri, pickedMode)
@@ -203,9 +201,9 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     }
     if (askCleanup) Dialog(onDismissRequest = { askCleanup = false }) {
         CardBlock {
-            Heading(stringResource(R.string.duplicate_cleanup))
-            WaveText(stringResource(R.string.duplicate_cleanup_warning), secondary = true)
-            Action(stringResource(R.string.duplicate_cleanup)) { askCleanup = false; startBatch(true) }
+            Heading(stringResource(R.string.flac_cleanup))
+            WaveText(stringResource(R.string.flac_cleanup_warning), secondary = true)
+            Action(stringResource(R.string.flac_cleanup)) { askCleanup = false; startBatch(true) }
             Action(stringResource(R.string.cancel),primary = false) { askCleanup = false }
         }
     }
@@ -218,21 +216,32 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             Action(stringResource(R.string.cancel), primary = false) { askCancel = false; vm.cancel() }
         }
     }
-    s.conflict?.let { conflict ->
-        Dialog(onDismissRequest = { vm.decideConflict(ConflictChoice.SKIP) }) {
+    var manualCleanup by remember { mutableStateOf<List<Track>?>(null) }
+    manualCleanup?.let { tracks ->
+        Dialog(onDismissRequest={manualCleanup=null}) {
             CardBlock {
-                Heading(stringResource(R.string.direct_conflict_title))
-                WaveText(conflict.track.title,bold=true,maxLines=3)
-                WaveText(conflict.path,secondary=true,maxLines=5)
-                WaveText(stringResource(R.string.direct_conflict_hint),secondary=true,size=13)
-                Action(stringResource(R.string.direct_replace),enabled=conflict.canReplace) { vm.decideConflict(ConflictChoice.REPLACE) }
-                Action(stringResource(R.string.direct_keep_both),primary=false) { vm.decideConflict(ConflictChoice.KEEP_BOTH) }
-                Action(stringResource(R.string.direct_skip),primary=false) { vm.decideConflict(ConflictChoice.SKIP) }
+                Heading(stringResource(R.string.flac_cleanup))
+                WaveText(if(tracks.size==1)tracks.first().title else stringResource(R.string.queue_converted)+" · "+tracks.size,bold=true,maxLines=3)
+                WaveText(stringResource(R.string.flac_cleanup_warning),secondary=true)
+                Action(stringResource(R.string.flac_cleanup)) {manualCleanup=null;vm.removeConvertedOriginals(tracks)}
+                Action(stringResource(R.string.cancel),primary=false){manualCleanup=null}
+            }
+        }
+    }
+    var deleteOriginals by remember { mutableStateOf<List<Track>?>(null) }
+    deleteOriginals?.let { tracks ->
+        Dialog(onDismissRequest={deleteOriginals=null}) {
+            CardBlock {
+                Heading(stringResource(R.string.delete_original_file))
+                WaveText(if(tracks.size==1)tracks.first().title else stringResource(R.string.queue_not_converted)+" · "+tracks.size,bold=true,maxLines=3)
+                WaveText(stringResource(R.string.delete_original_warning),secondary=true)
+                Action(stringResource(R.string.delete_original_file)){deleteOriginals=null;vm.deleteUnconvertedOriginals(tracks)}
+                Action(stringResource(R.string.cancel),primary=false){deleteOriginals=null}
             }
         }
     }
     val popupOffer=UpdatePolicy.popupOffer(updates.newest,updates.installed,updates.beta,updates.enabled,
-        updates.dismissedTags,updates.requestedTag,s.running || s.loading || askCleanup || askCancel ||
+        updates.dismissedTags,updates.requestedTag,s.running || s.loading || askCleanup || askCancel || manualCleanup!=null || deleteOriginals!=null ||
             (page==Page.UPDATES && updates.requestedTag!=updates.newest?.tag))
     popupOffer?.let { offer ->
         UpdateOfferDialog(updates,offer) { AppUpdates.dismissPopup(context,offer.tag) }
@@ -243,8 +252,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         s.tracks.groupBy {
             when (s.phase(it)) {
                 QueuePhase.SAVED -> 1
-                QueuePhase.DUPLICATE, QueuePhase.CONFLICT -> 3
-                QueuePhase.SKIPPED, QueuePhase.CANCELLED_FILE, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
+                QueuePhase.EXISTS, QueuePhase.SKIPPED, QueuePhase.FAILED, QueuePhase.UNSUPPORTED, QueuePhase.STOPPED -> 2
                 else -> 0
             }
         }
@@ -252,7 +260,6 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
     val waiting = groups[0].orEmpty()
     val converted = groups[1].orEmpty()
     val skipped = groups[2].orEmpty()
-    val duplicates = groups[3].orEmpty()
     Column(Modifier.fillMaxSize().background(c.background).safeDrawingPadding()) {
         val listState = key(page) { androidx.compose.foundation.lazy.rememberLazyListState() }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
@@ -295,7 +302,6 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         Heading(stringResource(R.string.source_files))
                         WaveText(stringResource(R.string.wavefold_convert_track_count, s.tracks.size), secondary = true)
                         Action(stringResource(R.string.choose_audio), enabled = !s.running && !s.loading, icon = "plus") {
-                            vm.prepareDestination(organize)
                             files.launch(arrayOf("audio/mpeg","audio/mp3","audio/flac","audio/x-flac","application/octet-stream"))
                         }
                         if (s.loading) Progress(null)
@@ -315,13 +321,10 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                         WaveText(stringResource(if (s.target == AudioConversionPolicy.Format.FLAC)
                             R.string.wavefold_convert_flac_note else R.string.wavefold_convert_mp3_note), secondary = true)
                         WaveText(stringResource(R.string.wavefold_convert_preserve), secondary = true, size = 13)
-                        Toggle(stringResource(R.string.direct_verify),stringResource(R.string.direct_verify_hint),
-                            verifyDuplicates,!s.running && !s.loading) {
-                            vm.setVerifyDuplicates(it)
-                            if(!it)cleanupOptIn=false
-                        }
-                        if (verifyDuplicates && s.target == AudioConversionPolicy.Format.MP3)
-                            Toggle(stringResource(R.string.duplicate_cleanup),stringResource(R.string.duplicate_cleanup_warning),
+                        Toggle(stringResource(R.string.skip_existing_names),stringResource(R.string.skip_existing_hint),
+                            skipExistingNames,!s.running && !s.loading,vm::setSkipExistingNames)
+                        if (s.target == AudioConversionPolicy.Format.MP3)
+                            Toggle(stringResource(R.string.flac_cleanup),stringResource(R.string.flac_cleanup_warning),
                                 cleanupOptIn, !s.running && !s.loading) { cleanupOptIn = it }
                     }
                 }
@@ -345,25 +348,22 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                 item {
                     CardBlock {
                         val label = stringResource(when {
-                            s.conflict!=null -> R.string.direct_conflict_title
                             s.paused -> R.string.queue_paused
                             s.pauseRequested -> R.string.queue_pausing
-                            s.validating || s.current?.checking == true -> R.string.duplicate_checking
+                            s.indexing -> R.string.indexing_destination
                             s.running -> R.string.converting
                             else -> R.string.nav_queue
                         })
-                        val checked = s.current?.checkedFiles ?: 0
-                        Heading(if ((s.validating || s.current?.checking == true) && checked > 0)
-                            label + " · " + java.text.NumberFormat.getIntegerInstance().format(checked) else label)
+                        Heading(if(s.indexing) "$label · "+java.text.NumberFormat.getIntegerInstance().format(s.indexedNames) else label)
                         if (s.running) WaveText(stringResource(if (s.pauseRequested) R.string.queue_pause_hint else R.string.queue_background_info),
                             secondary = true, size = 14)
                         if (batch.total > 0) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                WaveText(if(s.validating) "${s.validated} / ${s.validationTotal}" else percent(batch.percent / 100f),
+                                WaveText(percent(batch.percent / 100f),
                                     size = 28, bold = true, modifier = Modifier.weight(1f))
-                                if(!s.validating) WaveText("${batch.processed} / ${batch.total}", secondary = true)
+                                WaveText("${batch.processed} / ${batch.total}", secondary = true)
                             }
-                            Progress(if (s.validating || s.current?.checking == true) null else batch.fraction, tall = true, active = s.running && !s.paused)
+                            Progress(if(s.indexing)null else batch.fraction, tall = true, active = s.running && !s.paused)
                             WaveText(stringResource(R.string.wavefold_convert_result, batch.saved, batch.processed), secondary = true)
                         } else WaveText(stringResource(R.string.queue_empty), secondary = true)
                     }
@@ -371,15 +371,17 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             }
             if (page.showsConversionActions) {
                 s.error?.let { error -> item { WaveText(error, color = c.error) } }
+                s.cleanupError?.let { error -> item {WaveText(error,color=c.error)} }
                 if (!vm.available) item { WaveText(stringResource(R.string.wavefold_convert_unavailable), color = c.error) }
                 if (s.cancelled) item { WaveText(stringResource(R.string.wavefold_convert_cancelled), secondary = true) }
             }
             if (page == Page.QUEUE) {
-                listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.duplicate_exists to duplicates, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
+                listOf(R.string.queue_title to waiting, R.string.queue_converted to converted, R.string.queue_not_converted to skipped).forEach { (title, tracks) ->
                     if (tracks.isNotEmpty()) {
                         val expanded = when (title) {
                             R.string.queue_title -> queueExpanded
                             R.string.queue_converted -> convertedExpanded
+                            R.string.queue_not_converted -> unconvertedExpanded
                             else -> true
                         }
                         item(key = "queue-section-$title") {
@@ -390,12 +392,35 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
                                 R.string.queue_converted -> ExpandableSectionTitle(title, tracks.size, convertedExpanded) {
                                     convertedExpanded = !convertedExpanded
                                 }
+                                R.string.queue_not_converted -> ExpandableSectionTitle(title,tracks.size,unconvertedExpanded) {
+                                    unconvertedExpanded=!unconvertedExpanded
+                                }
                                 else -> SectionTitle(title, tracks.size)
+                            }
+                        }
+                        if(expanded && title==R.string.queue_not_converted && !s.running) item(key="clear-unconverted") {
+                            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                Action(stringResource(R.string.clear_unconverted),primary=false,enabled=!s.loading){vm.clearUnconverted()}
+                                if(tracks.any{it.selectedStamp!=null})
+                                    Action(stringResource(R.string.delete_original_file),primary=false,enabled=!s.loading){
+                                        deleteOriginals=tracks.filter{it.selectedStamp!=null}
+                                    }
+                            }
+                        }
+                        if(expanded && title==R.string.queue_converted && !s.running &&
+                            tracks.any{s.results[it.localUri]?.cleanupReceipt!=null}) item(key="cleanup-converted") {
+                            Action(stringResource(R.string.flac_cleanup),primary=false,enabled=!s.loading) {
+                                manualCleanup=tracks.filter{s.results[it.localUri]?.cleanupReceipt!=null}
                             }
                         }
                         // Keep the rows lazy, and leave conversion state untouched when hidden.
                         if (expanded) items(tracks, key = { it.localUri }) { track ->
-                            QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], s.canRemove(track)) { vm.remove(track) }
+                            QueueRow(track, s.phase(track), s.fraction(track), s.results[track.localUri], s.canRemove(track),
+                                canCleanup=!s.running && !s.loading && s.results[track.localUri]?.cleanupReceipt!=null,
+                                cleanup={manualCleanup=listOf(track)},
+                                canDeleteOriginal=!s.loading && s.phase(track).unconverted && track.selectedStamp!=null &&
+                                    (!s.running || track.localUri in s.results) && s.progressFor(track)==null,
+                                deleteOriginal={deleteOriginals=listOf(track)},remove={vm.remove(track)})
                         }
                     }
                 }
@@ -426,8 +451,8 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
         }
         if (page.showsPrimaryAction(s.running)) Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize,cleanupOptIn,verifyDuplicates) {
-                s.hasWorkFor(selected?.uri, organize, verifyDuplicates && cleanupOptIn && s.target==AudioConversionPolicy.Format.MP3,verifyDuplicates)
+            val hasWork = remember(s.tracks, s.results, s.destinationKey, selected, organize,cleanupOptIn) {
+                s.hasWorkFor(selected?.uri, organize)
             }
             if (s.running) {
                 Action(stringResource(if (s.pauseRequested) R.string.queue_resume else R.string.queue_pause), onClick = vm::togglePause)
@@ -435,7 +460,7 @@ private fun ConverterScreen(vm: ConverterViewModel, theme: ConverterTheme, chang
             } else Action(stringResource(R.string.wavefold_convert_audio),
                 enabled = selected != null && !s.loading && hasWork && vm.available) {
                 if (selected != null) {
-                    if (verifyDuplicates && cleanupOptIn && s.target == AudioConversionPolicy.Format.MP3) askCleanup = true
+                    if (cleanupOptIn && s.target == AudioConversionPolicy.Format.MP3) askCleanup = true
                     else startBatch(false)
                 }
             }
@@ -714,16 +739,14 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
 }
 
 @Composable private fun QueueRow(track: Track, phase: QueuePhase, progress: Float, result: LocalAudioConverter.Result?,
-                     canRemove: Boolean, remove: () -> Unit) {
+                     canRemove: Boolean, canCleanup:Boolean=false, cleanup:()->Unit={},
+                     canDeleteOriginal:Boolean=false,deleteOriginal:()->Unit={},remove: () -> Unit) {
     val c = LocalPalette.current
     val stateLabel = stringResource(when (phase) {
         QueuePhase.READY, QueuePhase.WAITING -> R.string.queue_waiting
-        QueuePhase.CHECKING -> R.string.duplicate_checking
-        QueuePhase.DUPLICATE -> R.string.duplicate_exists
-        QueuePhase.CONFLICT -> R.string.duplicate_name_conflict
         QueuePhase.CONVERTING -> R.string.converting
         QueuePhase.SAVED -> R.string.queue_saved
-        QueuePhase.CANCELLED_FILE -> R.string.direct_skipped
+        QueuePhase.EXISTS -> R.string.destination_exists
         QueuePhase.SKIPPED -> R.string.wavefold_convert_same_format
         QueuePhase.UNSUPPORTED -> R.string.wavefold_convert_unsupported
         QueuePhase.FAILED -> R.string.failed
@@ -738,19 +761,20 @@ private fun percent(value: Float) = java.text.NumberFormat.getPercentInstance().
                 WaveText(track.artist ?: stringResource(R.string.queue_unknown_artist), secondary = true, size = 14, maxLines = 2)
             }
         }
-        Progress(if (phase == QueuePhase.CHECKING) null else progress, active = phase == QueuePhase.CONVERTING || phase == QueuePhase.CHECKING)
+        Progress(progress, active = phase == QueuePhase.CONVERTING)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WaveText(stateLabel, Modifier.weight(1f), size = 13, color = if (phase == QueuePhase.FAILED) c.error else c.onSurfaceVariant)
             if (phase == QueuePhase.CONVERTING || phase == QueuePhase.SAVED) WaveText(percent(if (phase == QueuePhase.SAVED) 1f else (progress.coerceIn(0f,1f) * 100f).toInt().coerceAtMost(99) / 100f), size = 13, bold = true)
         }
         result?.output?.takeIf { it.isNotBlank() }?.let { WaveText(it, secondary = true, size = 12, maxLines = 2) }
-        if (phase == QueuePhase.DUPLICATE || phase == QueuePhase.CONFLICT) {
-            WaveText(stringResource(if (result?.originalRemoved == true) R.string.duplicate_original_removed
-                else if (result?.cleanupRequested == true) R.string.duplicate_original_retained
-                else if (result?.reviewOriginal == true) R.string.duplicate_review_original
-                else R.string.duplicate_keep_original), secondary = true, size = 12)
+        if(phase==QueuePhase.FAILED)result?.reason?.takeIf{it.isNotBlank()}?.let{WaveText(it,secondary=true,size=12,maxLines=3)}
+        if (result?.cleanupRequested == true) {
+            WaveText(stringResource(if(result.originalRemoved) R.string.flac_original_removed
+                else R.string.flac_original_retained),secondary=true,size=12)
         }
-        if (canRemove) Action(stringResource(R.string.duplicate_remove_queue), primary = false, onClick = remove)
+        if(canDeleteOriginal)Action(stringResource(R.string.delete_original_file),primary=false,onClick=deleteOriginal)
+        if(canCleanup)Action(stringResource(R.string.flac_cleanup),primary=false,onClick=cleanup)
+        if (canRemove) Action(stringResource(R.string.remove_from_queue), primary = false, onClick = remove)
     }
 }
 private object Artwork {

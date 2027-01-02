@@ -13,12 +13,4 @@
     <string name="untitled">Fichier audio</string>
     <string name="local_only_rejected">%1$d fichiers ignorés : choisissez des fichiers audio stockés sur cet appareil.</string>
     <string name="offline_footer">Conversion locale · Sans compte · Aucun envoi</string>
-    <string name="direct_verify">Vérifier les doublons</string>
-    <string name="direct_verify_hint">Désactivé : compare uniquement les noms, sous-dossiers compris. Les originaux restent intacts.</string>
-    <string name="direct_conflict_title">Le fichier existe déjà</string>
-    <string name="direct_conflict_hint">Le nom correspond, mais le son peut être différent. Choisissez une action pour ce fichier.</string>
-    <string name="direct_replace">Remplacer le fichier existant</string>
-    <string name="direct_keep_both">Conserver les deux fichiers</string>
-    <string name="direct_skip">Ignorer ce fichier</string>
-    <string name="direct_skipped">Ignoré par vous</string>
 </resources>

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 converter = sys.argv[1] if len(sys.argv) > 1 else "ffmpeg"
 TAGS = {"title": "Teste de conversão", "artist": "Artista A; Artista B", "album": "Álbum",
@@ -100,5 +101,16 @@ with tempfile.TemporaryDirectory(prefix="wavefold-converter-test-") as d:
         assert hashlib.sha256(original.read_bytes()).digest() == checksum
         assert hashlib.sha256(encoded.read_bytes()).digest() == mp3_checksum
         assert encoded.exists() and roundtrip.exists()
+    def parallel_fixture(index):
+        rate = 48000 if index % 2 else 44100
+        original = root / f"parallel-{index}.flac"
+        converted = root / f"parallel-{index}.mp3"
+        fixture(original, cover, rate, noise=index % 2 == 1)
+        checksum = hashlib.sha256(original.read_bytes()).digest()
+        convert(original, converted, direct=True)
+        verify(converted, "mp3", rate, cover)
+        assert hashlib.sha256(original.read_bytes()).digest() == checksum
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(parallel_fixture, range(4)))
 print(f"PASS: MP3/FLAC, 48/44.1/22.05 kHz, unchanged originals, 11 tags, exact cover, "
-      f"sample-identical old/new output, 3 synthetic tracks; {direct_count}/6 direct descriptor reads")
+      f"sample-identical old/new output, 3 synthetic tracks; {direct_count}/6 direct descriptor reads; 4 concurrent independent synthetic conversions")

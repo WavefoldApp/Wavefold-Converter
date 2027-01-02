@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">从队列中移除</string>
+    <string name="flac_cleanup">转换后删除原始 FLAC</string>
+    <string name="flac_cleanup_warning">仅限已确认的 MP3 副本。FLAC 原文件将被永久删除；MP3 音质较低。</string>
+    <string name="flac_original_removed">FLAC 原文件已删除</string>
+    <string name="flac_original_retained">原文件已保留：无法验证或缺少权限</string>
+    <string name="clear_unconverted">从队列清除未转换项</string>
+    <string name="skip_existing_names">跳过已有文件</string>
+    <string name="skip_existing_hint">仅检查各文件夹中的文件名，不比较音频。不同歌曲同名时也可能被跳过。</string>
+    <string name="indexing_destination">正在检查目标文件名…</string>
+    <string name="destination_exists">目标中已存在同名文件</string>
+    <string name="delete_original_file">永久删除原始文件</string>
+    <string name="delete_original_warning">没有经过验证的新副本。选中的原始文件将被永久删除。仅在不再需要时继续。</string>
+    <string name="delete_original_retained">部分原始文件因无法确认权限或文件身份而保留。</string>
+</resources>

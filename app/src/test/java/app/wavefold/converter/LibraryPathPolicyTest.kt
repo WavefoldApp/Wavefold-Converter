@@ -22,8 +22,7 @@ class LibraryPathPolicyTest {
         assertEquals("Original.flac", LibraryPathPolicy.exportName(true, "Original.mp3", null, "invalid", flac))
         assertEquals("raw name.mp3", LibraryPathPolicy.exportName(false, "raw name.mp3", "Different", "7", flac))
         assertEquals("04. A_B.flac", LibraryPathPolicy.exportName(true, "raw.mp3", "A/B", "4", flac))
-        assertEquals("01. song.flac", LibraryPathPolicy.collision(
-            LibraryPathPolicy.exportName(true, "raw.mp3", "Song", "1", flac), listOf("01. song.flac")))
+
     }
 
     @Test fun albumArtistKeepsCompilationTracksTogether() {
@@ -49,5 +48,12 @@ class LibraryPathPolicyTest {
         val name = LibraryPathPolicy.component("😀".repeat(90), "Unknown")
         assertTrue(name.toByteArray(Charsets.UTF_8).size <= 120)
         assertEquals("😀".repeat(30), name)
+    }
+    @Test fun providerAlternativesAndNameFamiliesAreConservative(){
+        assertTrue(LibraryPathPolicy.numberedAlternative("Song.mp3","Song (1).mp3"))
+        assertTrue(LibraryPathPolicy.numberedAlternative("Café.mp3","CAFE\u0301 (23).MP3"))
+        assertFalse(LibraryPathPolicy.numberedAlternative("Song.mp3","Song (Live).mp3"))
+        assertEquals("song.mp3",OutputNameIndex.family("song (2).mp3"))
+        assertEquals("song (live).mp3",OutputNameIndex.family("song (live).mp3"))
     }
 }

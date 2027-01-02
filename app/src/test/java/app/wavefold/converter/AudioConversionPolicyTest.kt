@@ -15,12 +15,9 @@ class AudioConversionPolicyTest {
         assertNull(AudioConversionPolicy.fromMime("audio/aac"))
     }
 
-    @Test fun collisionsNeverGenerateNumberedCopies() {
-        val wanted = LibraryPathPolicy.destinationName("13. After You.flac", Format.MP3)
-        assertEquals("13. After You.mp3", wanted)
-        assertEquals("13. AFTER YOU.mp3", LibraryPathPolicy.collision(wanted,listOf("13. AFTER YOU.mp3")))
-        assertEquals("13. After You (2).mp3", LibraryPathPolicy.collision(wanted,listOf("13. After You (2).mp3")))
-        assertNull(LibraryPathPolicy.collision(wanted,listOf("13. After You (Live).mp3","13. After You.flac")))
+    @Test fun requestedOutputKeepsNameAndTargetExtension() {
+        assertEquals("13. After You.mp3",LibraryPathPolicy.destinationName("13. After You.flac",Format.MP3))
+        assertEquals("13. After You (2).flac",LibraryPathPolicy.destinationName("13. After You (2).mp3",Format.FLAC))
     }
 
     @Test fun argumentsUseHighQualityAndCopyMetadataWithoutShell() {

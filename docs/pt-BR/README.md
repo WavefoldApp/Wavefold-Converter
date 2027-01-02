@@ -27,40 +27,27 @@ As conversões em andamento pertencem ao serviço, não à tela. Encerramento fo
 A tela Configurações → Sobre exibe a versão instalada e o link do projeto. Configurações → Atualizações consulta o GitHub oficial, pode notificar uma vez por versão e baixa arquivos somente quando você toca em Baixar. Verifica SHA-256, pacote, código de versão e certificado exclusivo do Converter antes de abrir o instalador Android. A consulta automática é desativável, com opção de incluir betas. A conversão permanece offline e nenhum áudio é enviado.
 
 
-### Verificação de duplicatas
-Antes da conversão, o app usa um índice incremental da pasta de destino escolhida
-e suas subpastas, procurando o formato desejado. Prioriza artista, artistas
-participantes, artista do álbum, álbum, título e nome do arquivo. Duração e canais
-reduzem os candidatos. Se não encontrar, verifica as pastas ainda não visitadas,
-inclusive arquivos renomeados ou movidos dentro do destino escolhido. Cada pasta
-é listada uma vez por lote e seus dados de áudio são reutilizados nas demais faixas.
-Compara duração, assinatura dos
-pacotes de áudio no mesmo formato e assinatura do áudio decodificado entre
-formatos. Correspondências fortes aparecem como “Já existe no destino”, com o
-caminho relativo. Nome, pasta e metadados não definem a correspondência.
-A comparação decodificada atende faixas mono/estéreo de 5 segundos a 20 minutos;
-arquivos ilegíveis ou comparações inconclusivas não comprovam duplicidade.
-Tudo ocorre localmente. Nomes de destino ocupados são bloqueados antes da
-codificação e conferidos novamente na exportação, mesmo se a assinatura for
-inconclusiva. Faixas pendentes podem ser removidas da fila durante a conversão.
-Pausar e retomar estão disponíveis no app e na notificação: a faixa atual é
-concluída antes da pausa, evitando a exportação de arquivos incompletos.
-Os originais são preservados por padrão. Na conversão para MP3, a limpeza
-opcional exige confirmação a cada lote e só apaga FLAC originais selecionados
-individualmente após correspondência de áudio completa, verificação de que os
-dois documentos não mudaram e permissão de escrita. Nome igual não autoriza
-exclusão. Se a validação ou a permissão falhar, o original é preservado.
-A exclusão é permanente e MP3 não preserva toda a qualidade do FLAC.
+### Conversão direta e paralela
+Por padrão, sem varredura ou comparação de músicas no destino. Uma fila SQLite temporária
+e indexada organiza os trabalhos. De um a quatro conversores independentes,
+conforme CPU, RAM, temperatura, economia de energia e espaço disponível.
+A exportação é serializada e o provedor local do Android cria um nome livre
+quando o solicitado já existe, sem sobrescrever arquivos. Ative “Ignorar arquivos
+existentes” para indexar somente os nomes na pasta e subpastas com SQLite e
+pular automaticamente nomes iguais ou cópias numeradas, quando possível antes
+da conversão. Nome não comprova identidade de áudio; a primeira listagem pode
+demorar em bibliotecas grandes. A pausa aguarda as
+conversões em andamento. Não convertidas podem ser recolhidas e removidas
+da fila individualmente ou juntas ao final do lote. A seção distingue nome
+existente, mesmo formato e falhas. A exclusão dos arquivos originais não
+convertidos é separada e exige confirmação explícita de exclusão permanente.
 
-**Conversão direta:** desative “Verificar duplicatas” para pular comparações de áudio.
-Um índice temporário lista apenas os nomes na pasta escolhida e subpastas, uma
-vez por lote, sem abrir as músicas existentes. Nomes iguais ou cópias numeradas
-exibem uma escolha antes da codificação: substituir o arquivo de destino mostrado,
-manter ambos (com nome numerado) ou cancelar somente aquela faixa. A substituição
-exige suporte do provedor à renomeação segura e arquivo existente inalterado;
-o arquivo antigo fica como backup até a nova exportação ser conferida.
-A exclusão de originais não é permitida no modo direto. Esse modo não identifica
-uma gravação cujo nome foi alterado além do sufixo numérico reconhecido.
+Por padrão, os originais são mantidos. A exclusão opcional e confirmada de
+FLAC exige um MP3 recém-convertido e validado, com bytes iguais ao MP3 preparado,
+permissão de escrita e identificação inalterada dos documentos. A opção manual
+também está disponível individualmente ou em lote nas faixas convertidas na fila atual. Se não for possível
+confirmar a segurança da exclusão, o FLAC é preservado. Nenhum arquivo existente
+em outra pasta é usado como motivo para apagar automaticamente o original. MP3 tem perdas.
 
 ## Desenvolvimento
 JDK 21, Android SDK 37 e Gradle Wrapper:

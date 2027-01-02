@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Ta bort från kön</string>
+    <string name="flac_cleanup">Ta bort original-FLAC efter konvertering</string>
+    <string name="flac_cleanup_warning">Endast bekräftade MP3-kopior. FLAC-original raderas permanent; MP3 har lägre kvalitet.</string>
+    <string name="flac_original_removed">FLAC-original borttaget</string>
+    <string name="flac_original_retained">Original sparat: verifiering eller behörighet saknas</string>
+    <string name="clear_unconverted">Ta bort ej konverterade från kön</string>
+    <string name="skip_existing_names">Hoppa över befintliga filer</string>
+    <string name="skip_existing_hint">Kontrollerar namn i mappar, inte ljud. Olika låtar med samma namn kan hoppas över.</string>
+    <string name="indexing_destination">Kontrollerar målnamn…</string>
+    <string name="destination_exists">Namnet finns redan på målet</string>
+    <string name="delete_original_file">Ta bort originalfilen permanent</string>
+    <string name="delete_original_warning">Ingen ny verifierad kopia finns. Valda original raderas permanent. Fortsätt bara om de inte längre behövs.</string>
+    <string name="delete_original_retained">Vissa original behölls eftersom behörighet eller filidentitet inte kunde bekräftas.</string>
+</resources>

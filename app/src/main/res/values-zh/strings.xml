@@ -13,12 +13,4 @@
     <string name="untitled">音频文件</string>
     <string name="local_only_rejected">已跳过 %1$d 个文件：请选择存储在此设备上的音频。</string>
     <string name="offline_footer">本地转换 · 无需账号 · 不上传文件</string>
-    <string name="direct_verify">检查重复文件</string>
-    <string name="direct_verify_hint">关闭：仅比较文件名（包括子文件夹），保留原文件。</string>
-    <string name="direct_conflict_title">文件已存在</string>
-    <string name="direct_conflict_hint">文件名相同，但音频可能不同。请选择对此文件的操作。</string>
-    <string name="direct_replace">替换现有文件</string>
-    <string name="direct_keep_both">保留两个文件</string>
-    <string name="direct_skip">跳过此文件</string>
-    <string name="direct_skipped">已由你跳过</string>
 </resources>

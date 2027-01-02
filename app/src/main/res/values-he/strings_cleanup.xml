@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">הסרה מהתור</string>
+    <string name="flac_cleanup">מחיקת FLAC המקורי לאחר ההמרה</string>
+    <string name="flac_cleanup_warning">רק עותקי MP3 מאומתים. קובצי FLAC מקוריים יימחקו לצמיתות; איכות MP3 נמוכה יותר.</string>
+    <string name="flac_original_removed">קובץ FLAC מקורי הוסר</string>
+    <string name="flac_original_retained">המקור נשמר: אימות או הרשאה אינם זמינים</string>
+    <string name="clear_unconverted">הסרת קבצים שלא הומרו מהתור</string>
+    <string name="skip_existing_names">דילוג על קבצים קיימים</string>
+    <string name="skip_existing_hint">בדיקת שמות בתיקיות בלבד, לא שמע. שירים שונים באותו שם עשויים להידלג.</string>
+    <string name="indexing_destination">בודק שמות ביעד…</string>
+    <string name="destination_exists">השם כבר קיים ביעד</string>
+    <string name="delete_original_file">מחיקת קובץ המקור לצמיתות</string>
+    <string name="delete_original_warning">אין עותק חדש מאומת. קובצי המקור שנבחרו יימחקו לצמיתות. המשך רק אם הם אינם נחוצים.</string>
+    <string name="delete_original_retained">חלק מהקבצים נשמרו משום שלא ניתן היה לאמת הרשאה או זהות.</string>
+</resources>

@@ -13,12 +13,4 @@
     <string name="untitled">ऑडियो फ़ाइल</string>
     <string name="local_only_rejected">%1$d फ़ाइलें छोड़ी गईं: इस डिवाइस पर सहेजा गया ऑडियो चुनें।</string>
     <string name="offline_footer">डिवाइस पर कन्वर्ज़न · खाता नहीं · अपलोड नहीं</string>
-    <string name="direct_verify">डुप्लिकेट जाँचें</string>
-    <string name="direct_verify_hint">बंद: उपफ़ोल्डर सहित केवल फ़ाइल नामों की तुलना होती है। मूल फ़ाइलें सुरक्षित रहती हैं।</string>
-    <string name="direct_conflict_title">फ़ाइल पहले से मौजूद है</string>
-    <string name="direct_conflict_hint">नाम समान है, लेकिन ऑडियो अलग हो सकता है। इस फ़ाइल के लिए कार्रवाई चुनें।</string>
-    <string name="direct_replace">मौजूदा फ़ाइल बदलें</string>
-    <string name="direct_keep_both">दोनों फ़ाइलें रखें</string>
-    <string name="direct_skip">यह फ़ाइल छोड़ें</string>
-    <string name="direct_skipped">आपने छोड़ दिया</string>
 </resources>

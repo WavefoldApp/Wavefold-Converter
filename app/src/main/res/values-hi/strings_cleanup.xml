@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">कतार से हटाएँ</string>
+    <string name="flac_cleanup">रूपांतरण के बाद मूल FLAC हटाएँ</string>
+    <string name="flac_cleanup_warning">केवल पुष्टि की गई MP3 प्रतियाँ। मूल FLAC स्थायी रूप से हटाई जाएँगी; MP3 की गुणवत्ता कम है।</string>
+    <string name="flac_original_removed">मूल FLAC हटाई गई</string>
+    <string name="flac_original_retained">मूल सुरक्षित: सत्यापन या अनुमति उपलब्ध नहीं</string>
+    <string name="clear_unconverted">अपरिवर्तित फ़ाइलें कतार से हटाएँ</string>
+    <string name="skip_existing_names">मौजूदा फ़ाइलें छोड़ें</string>
+    <string name="skip_existing_hint">फ़ोल्डरों में नाम जाँचता है, ऑडियो नहीं। एक जैसे नाम वाले अलग गाने छोड़े जा सकते हैं।</string>
+    <string name="indexing_destination">गंतव्य के नाम जाँचे जा रहे हैं…</string>
+    <string name="destination_exists">नाम गंतव्य में पहले से मौजूद है</string>
+    <string name="delete_original_file">मूल फ़ाइल स्थायी रूप से हटाएँ</string>
+    <string name="delete_original_warning">नई सत्यापित प्रति नहीं है। चुनी गई मूल फ़ाइलें स्थायी रूप से हटेंगी। केवल आवश्यकता न होने पर जारी रखें।</string>
+    <string name="delete_original_retained">अनुमति या फ़ाइल की पहचान की पुष्टि न होने से कुछ मूल फ़ाइलें सुरक्षित रखी गईं।</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">حذف از صف</string>
+    <string name="flac_cleanup">حذف FLAC اصلی پس از تبدیل</string>
+    <string name="flac_cleanup_warning">فقط نسخه‌های MP3 تأیید شده. فایل FLAC اصلی برای همیشه حذف می‌شود؛ کیفیت MP3 پایین‌تر است.</string>
+    <string name="flac_original_removed">FLAC اصلی حذف شد</string>
+    <string name="flac_original_retained">اصل نگه داشته شد: تأیید یا مجوز در دسترس نیست</string>
+    <string name="clear_unconverted">پاک کردن موارد تبدیل‌نشده از صف</string>
+    <string name="skip_existing_names">رد کردن فایل‌های موجود</string>
+    <string name="skip_existing_hint">فقط نام‌ها در پوشه‌ها بررسی می‌شوند، نه صدا. ممکن است آهنگ‌های متفاوت با نام یکسان رد شوند.</string>
+    <string name="indexing_destination">در حال بررسی نام‌های مقصد…</string>
+    <string name="destination_exists">نام در مقصد وجود دارد</string>
+    <string name="delete_original_file">حذف دائمی فایل اصلی</string>
+    <string name="delete_original_warning">نسخهٔ جدید تأییدشده وجود ندارد. فایل‌های اصلی انتخاب‌شده برای همیشه حذف می‌شوند. فقط اگر به آن‌ها نیاز ندارید ادامه دهید.</string>
+    <string name="delete_original_retained">برخی فایل‌های اصلی به دلیل تأیید نشدن مجوز یا هویت حفظ شدند.</string>
+</resources>

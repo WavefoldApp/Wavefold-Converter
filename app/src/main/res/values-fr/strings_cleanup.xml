@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Retirer de la file</string>
+    <string name="flac_cleanup">Supprimer le FLAC original après conversion</string>
+    <string name="flac_cleanup_warning">Seulement les copies MP3 confirmées. Les FLAC originaux seront supprimés définitivement ; le MP3 est de qualité inférieure.</string>
+    <string name="flac_original_removed">FLAC original supprimé</string>
+    <string name="flac_original_retained">Original conservé : vérification ou autorisation indisponible</string>
+    <string name="clear_unconverted">Retirer les non convertis de la file</string>
+    <string name="skip_existing_names">Ignorer les fichiers existants</string>
+    <string name="skip_existing_hint">Vérifie les noms dans les dossiers, pas le son. Des morceaux différents portant le même nom peuvent être ignorés.</string>
+    <string name="indexing_destination">Vérification des noms de destination…</string>
+    <string name="destination_exists">Nom déjà présent dans la destination</string>
+    <string name="delete_original_file">Supprimer définitivement le fichier original</string>
+    <string name="delete_original_warning">Aucune nouvelle copie vérifiée. Les originaux sélectionnés seront supprimés définitivement. Continuez uniquement si vous n’en avez plus besoin.</string>
+    <string name="delete_original_retained">Certains originaux ont été conservés faute de permission ou d’identité confirmée.</string>
+</resources>

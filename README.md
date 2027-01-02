@@ -21,39 +21,30 @@ or broad storage permission is needed. Conversion is fully offline. Optional upd
 - Choose a destination folder independently, even before adding tracks; the selected local folder is remembered. Optional Wavefold library destination uses that explicitly selected local folder and organizes output by album artist/album, without overwriting originals.
 - Less CPU effort for lossless FLAC compression and direct local document reading when supported, without intentionally reducing the decoded audio quality.
 
-Before encoding, a lazy, batch-scoped index searches the selected destination tree
-for the requested output format. Artist and album-artist names (including collaborators),
-album, title and filename prioritize likely folders and tracks; duration and channel count
-narrow the candidates. Unvisited folders are checked on a miss, including renamed or
-moved files anywhere inside the selected tree. Each folder is enumerated once per
-batch and its audio information is reused for subsequent tracks. Tracks are compared
-by duration, audio packet hash
-when already in the target format, and a conservative decoded-audio signature
-for different codecs. Strong matches are shown under “Already exists in destination”
-with the relative path. Renames and tag changes do not determine a match. The
-decoded comparison supports mono/stereo recordings of 5 seconds to 20 minutes;
-unreadable or inconclusive comparisons do not establish a duplicate. All analysis
-is local and temporary. Occupied target names are blocked before encoding and rechecked at export,
-even when the audio comparison is inconclusive. Pending tracks may be removed during
-a running batch without stopping the active track. Pause and resume are available
-in the app and conversion notification: a pause finishes the current track and
-then suspends the queue without publishing incomplete output. With full verification enabled, no existing destination file is
-overwritten. Originals are kept by default. For MP3 output, an optional per-batch
-confirmation permits permanent deletion of individually selected FLAC originals
-only after a full audio match to an existing MP3 and verification that both documents
-are unchanged and writable permissions exist. Name-only matches never authorize
-deletion; if verification or permission is unavailable, the original is kept.
-This does not recover quality lost by MP3 encoding.
+By default, conversion starts directly without scanning or comparing the destination library.
+An indexed, batch-local SQLite work queue claims bounded groups of files.
+One to four private encoder processes are selected according to CPU, RAM,
+temperature, power-saving mode and free scratch space. Exports are serialized
+and the Android local document provider chooses an available filename if occupied.
+The optional “Skip existing files” switch builds a fresh SQLite index of filenames
+in the selected folder and subfolders. Exact names and numbered copies are skipped
+automatically before encoding when possible. Names are not audio identities; different
+recordings with the same name can also be skipped. The initial directory walk takes
+time on large libraries.
+No existing file is overwritten. Pause completes all already claimed conversions
+before suspending; waiting files can still be removed. Unconverted results can
+be collapsed or removed from the queue individually or as a group after the batch.
+The same section distinguishes an occupied name, same input format, and failures.
+Deleting unconverted originals is a separate manual action with a permanent-deletion
+warning: no successful output is assumed.
 
-**Direct conversion:** disable “Verify duplicates” to skip audio comparisons.
-A fresh name-only index lists the selected folder and its subfolders once per
-batch, without opening the existing audio. Exact names and numbered copies
-prompt before encoding: replace the displayed destination file, keep both
-(with a numbered filename), or skip only that track. Replacement is available
-only when the provider supports safe renaming and the existing file is unchanged;
-the old file is retained as a backup until the new export has been verified.
-Original input deletion is disabled in direct mode. This mode cannot identify
-a recording whose filename has changed beyond the supported numbered suffix.
+Original files are kept by default. An explicit, per-batch FLAC cleanup option
+removes a selected original only after its new MP3 has been written, validated,
+and compared byte-for-byte against the staged MP3. A manual cleanup action is
+also available individually or in bulk for successfully converted tracks in the current queue. Source
+and output must still have reliable unchanged stamps and writable permissions;
+otherwise the original is kept. No pre-existing recording triggers automatic deletion.
+This permanently removes lossless audio; MP3 is lossy.
 
 MP3 is lossy. Converting MP3 to FLAC cannot restore discarded audio information.
 Multichannel audio cannot be silently downmixed to MP3. Format-specific or

@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Uit wachtrij verwijderen</string>
+    <string name="flac_cleanup">Originele FLAC verwijderen na conversie</string>
+    <string name="flac_cleanup_warning">Alleen bevestigde MP3-kopieën. FLAC-originelen worden definitief verwijderd; MP3 heeft lagere kwaliteit.</string>
+    <string name="flac_original_removed">FLAC-origineel verwijderd</string>
+    <string name="flac_original_retained">Origineel bewaard: verificatie of toestemming niet beschikbaar</string>
+    <string name="clear_unconverted">Niet-geconverteerde bestanden uit wachtrij verwijderen</string>
+    <string name="skip_existing_names">Bestaande bestanden overslaan</string>
+    <string name="skip_existing_hint">Controleert namen in mappen, niet audio. Andere nummers met dezelfde naam kunnen worden overgeslagen.</string>
+    <string name="indexing_destination">Doelnamen controleren…</string>
+    <string name="destination_exists">Naam bestaat al op de bestemming</string>
+    <string name="delete_original_file">Origineel bestand definitief verwijderen</string>
+    <string name="delete_original_warning">Geen nieuwe geverifieerde kopie. Geselecteerde originelen worden definitief verwijderd. Ga alleen door als ze niet meer nodig zijn.</string>
+    <string name="delete_original_retained">Sommige originelen zijn behouden omdat toestemming of identiteit niet kon worden bevestigd.</string>
+</resources>

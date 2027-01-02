@@ -17,15 +17,14 @@ internal data class QueueSnapshot(
     val paused: Boolean = false,
     val current: LocalAudioConverter.Progress? = null,
     val activeProgress: Map<String, LocalAudioConverter.Progress> = emptyMap(),
-    val validationTotal: Int = 0,
-    val validated: Int = 0,
-    val validating: Boolean = false,
+    val indexing:Boolean=false,val indexedNames:Int=0,
     val results: Map<String, LocalAudioConverter.Result> = emptyMap(),
     val error: String? = null,
+    val cleanupError:String?=null,
     val cancelled: Boolean = false,
     val destinationKey: String? = null,
     val batchFailed:Boolean=false,
-    val conflict:DirectConflict?=null,
+
 ) {
     fun requestPause(value: Boolean): QueueSnapshot =
         if (!running) this else copy(pauseRequested = value, paused = paused && value)
@@ -37,10 +36,10 @@ internal data class QueueSnapshot(
 
     fun hasPendingTracks(): Boolean = tracks.any { it.localUri !in results }
 
-    fun hasWorkFor(selectedUri: String?, organize: Boolean,cleanup:Boolean=false,verify:Boolean=true): Boolean {
+    fun hasWorkFor(selectedUri: String?, organize: Boolean): Boolean {
         if (selectedUri == null || tracks.isEmpty()) return false
         val prior=resultsFor(selectedUri,organize)
-        return tracks.any { !completeFor(prior[it.localUri],cleanup,verify) }
+        return tracks.any { !completeFor(prior[it.localUri]) }
     }
 
     /** A file already removed after an explicitly verified cleanup cannot be read
@@ -52,14 +51,12 @@ internal data class QueueSnapshot(
 
     fun phase(track: Track): QueuePhase = when (results[track.localUri]?.state) {
         LocalAudioConverter.State.SAVED -> QueuePhase.SAVED
-        LocalAudioConverter.State.ALREADY_CONVERTED -> QueuePhase.DUPLICATE
-        LocalAudioConverter.State.DESTINATION_CONFLICT -> QueuePhase.CONFLICT
+        LocalAudioConverter.State.DESTINATION_EXISTS -> QueuePhase.EXISTS
         LocalAudioConverter.State.SAME_FORMAT -> QueuePhase.SKIPPED
-        LocalAudioConverter.State.CANCELLED_FILE -> QueuePhase.CANCELLED_FILE
         LocalAudioConverter.State.UNSUPPORTED -> QueuePhase.UNSUPPORTED
         LocalAudioConverter.State.FAILED -> QueuePhase.FAILED
         null -> when {
-            running && progressFor(track)!=null -> if (progressFor(track)?.checking==true) QueuePhase.CHECKING else QueuePhase.CONVERTING
+            running && progressFor(track)!=null -> QueuePhase.CONVERTING
             running -> QueuePhase.WAITING
             cancelled || batchFailed || error != null && results.isNotEmpty() -> QueuePhase.STOPPED
             else -> QueuePhase.READY
@@ -78,17 +75,15 @@ internal data class QueueSnapshot(
     }
 }
 
-internal fun completeFor(result:LocalAudioConverter.Result?,cleanup:Boolean,verify:Boolean=true):Boolean = when(result?.state) {
-    LocalAudioConverter.State.SAVED, LocalAudioConverter.State.CANCELLED_FILE -> true
-    LocalAudioConverter.State.ALREADY_CONVERTED -> result.originalRemoved || verify && (!cleanup || !result.cleanupEligible)
-    // The destination may have been renamed/moved since a conflict, so allow retry.
-    else -> false
-}
+internal fun completeFor(result:LocalAudioConverter.Result?):Boolean =
+    result?.state==LocalAudioConverter.State.SAVED
 
-internal enum class QueuePhase { READY, WAITING, CHECKING, CONVERTING, SAVED, DUPLICATE, CONFLICT, SKIPPED, UNSUPPORTED, FAILED, STOPPED, CANCELLED_FILE }
+internal enum class QueuePhase { READY, WAITING, CONVERTING, SAVED, EXISTS, SKIPPED, UNSUPPORTED, FAILED, STOPPED;
+    val unconverted get()=when(this){EXISTS,SKIPPED,UNSUPPORTED,FAILED,STOPPED->true;else->false}
+}
 internal data class BatchRequest(
     val tracks: List<Track>, val format: AudioConversionPolicy.Format,
-    val tree: Uri, val releaseTree: Boolean, val organizeLibrary: Boolean = false, val cleanupVerifiedFlac: Boolean = false, val verifyDuplicates:Boolean=true
+    val tree: Uri, val releaseTree: Boolean, val organizeLibrary: Boolean = false, val cleanupVerifiedFlac: Boolean = false,val skipExistingNames:Boolean=false
 )
 
 /** Membership is rebuilt only when the actual queue changes, not on every progress tick. */
@@ -120,8 +115,6 @@ internal object ConversionSession {
     var pending: BatchRequest? = null
     var cancel: (() -> Unit)? = null
     var cancelPending: Boolean = false
-    var conflictDecision: kotlinx.coroutines.CompletableDeferred<ConflictChoice>? = null
-    fun decideConflict(choice:ConflictChoice) { conflictDecision?.complete(choice) }
     var pauseChanged: (() -> Unit)? = null
     fun requestPause(value: Boolean) {
         update { it.requestPause(value) }

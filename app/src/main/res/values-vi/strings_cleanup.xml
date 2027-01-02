@@ -1,0 +1,15 @@
+<resources>
+    <string name="remove_from_queue">Xóa khỏi hàng đợi</string>
+    <string name="flac_cleanup">Xóa FLAC gốc sau khi chuyển đổi</string>
+    <string name="flac_cleanup_warning">Chỉ các bản sao MP3 đã xác nhận. FLAC gốc sẽ bị xóa vĩnh viễn; MP3 có chất lượng thấp hơn.</string>
+    <string name="flac_original_removed">Đã xóa FLAC gốc</string>
+    <string name="flac_original_retained">Giữ bản gốc: không thể xác minh hoặc thiếu quyền</string>
+    <string name="clear_unconverted">Xóa tệp chưa chuyển đổi khỏi hàng đợi</string>
+    <string name="skip_existing_names">Bỏ qua tệp đã có</string>
+    <string name="skip_existing_hint">Kiểm tra tên trong thư mục, không kiểm tra âm thanh. Các bài khác nhau trùng tên có thể bị bỏ qua.</string>
+    <string name="indexing_destination">Đang kiểm tra tên ở đích…</string>
+    <string name="destination_exists">Tên đã tồn tại ở đích</string>
+    <string name="delete_original_file">Xóa vĩnh viễn tệp gốc</string>
+    <string name="delete_original_warning">Không có bản sao mới đã xác minh. Các tệp gốc được chọn sẽ bị xóa vĩnh viễn. Chỉ tiếp tục nếu không còn cần chúng.</string>
+    <string name="delete_original_retained">Một số tệp gốc được giữ lại do không thể xác minh quyền hoặc danh tính tệp.</string>
+</resources>

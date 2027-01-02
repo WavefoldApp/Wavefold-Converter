@@ -14,12 +14,4 @@
     <string name="untitled">Audio file</string>
     <string name="local_only_rejected">%1$d files skipped: choose audio stored on this device.</string>
     <string name="offline_footer">On-device conversion · No account · No uploads</string>
-    <string name="direct_verify">Verify duplicates</string>
-    <string name="direct_verify_hint">Off: compare file names only, including subfolders. Originals are kept.</string>
-    <string name="direct_conflict_title">File already exists</string>
-    <string name="direct_conflict_hint">The name matches, not necessarily the audio. Choose what to do with this file.</string>
-    <string name="direct_replace">Replace existing file</string>
-    <string name="direct_keep_both">Keep both files</string>
-    <string name="direct_skip">Skip this file</string>
-    <string name="direct_skipped">Skipped by you</string>
 </resources>

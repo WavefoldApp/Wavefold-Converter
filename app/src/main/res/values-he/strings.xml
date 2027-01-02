@@ -13,12 +13,4 @@
     <string name="untitled">קובץ שמע</string>
     <string name="local_only_rejected">דולגו %1$d קבצים: יש לבחור שמע השמור במכשיר זה.</string>
     <string name="offline_footer">המרה במכשיר · ללא חשבון · ללא העלאה</string>
-    <string name="direct_verify">בדיקת כפילויות</string>
-    <string name="direct_verify_hint">כבוי: השוואת שמות בלבד, כולל תיקיות משנה. הקבצים המקוריים נשמרים.</string>
-    <string name="direct_conflict_title">הקובץ כבר קיים</string>
-    <string name="direct_conflict_hint">השם תואם אך השמע עשוי להיות שונה. בחרו פעולה עבור הקובץ.</string>
-    <string name="direct_replace">החלפת קובץ קיים</string>
-    <string name="direct_keep_both">שמירת שני הקבצים</string>
-    <string name="direct_skip">דילוג על קובץ זה</string>
-    <string name="direct_skipped">דולג לפי בחירתך</string>
 </resources>

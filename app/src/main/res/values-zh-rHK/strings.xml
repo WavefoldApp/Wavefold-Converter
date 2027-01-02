@@ -13,12 +13,4 @@
     <string name="untitled">音訊檔案</string>
     <string name="local_only_rejected">已略過 %1$d 個檔案：請選擇儲存在此裝置上的音訊。</string>
     <string name="offline_footer">本機轉換 · 無須帳戶 · 不上傳檔案</string>
-    <string name="direct_verify">檢查重複檔案</string>
-    <string name="direct_verify_hint">關閉：只比較檔案名稱（包括子資料夾），保留原始檔案。</string>
-    <string name="direct_conflict_title">檔案已存在</string>
-    <string name="direct_conflict_hint">名稱相同，但音訊可能不同。請選擇如何處理此檔案。</string>
-    <string name="direct_replace">取代現有檔案</string>
-    <string name="direct_keep_both">保留兩個檔案</string>
-    <string name="direct_skip">略過此檔案</string>
-    <string name="direct_skipped">已由你略過</string>
 </resources>
