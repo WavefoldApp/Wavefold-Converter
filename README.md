@@ -13,7 +13,7 @@ or broad storage permission is needed. Conversion is fully offline. Optional upd
 - Select several MP3 or FLAC documents and choose an on-device output folder.
 - Convert MP3 to 24-bit FLAC or FLAC to MP3 (up to 320 kbps).
 - Preserve supported tags and embedded artwork; verify the result before export.
-- Never overwrite an existing file. Occupied destination names are skipped rather than suffixed.
+- Never overwrite an existing file. The optional name-only skip prevents duplicates by filename; otherwise the local provider can choose a numbered filename.
 - A queue with embedded cover art, track title, artist, individual progress and a clear distinction between pending, completed and unsuccessful tracks.
 - Background conversion starts explicitly from the app and continues when you leave its screen. The foreground service displays progress and a cancel action in its notification when permitted.
 - Wavefold-native Foundation UI with floating navigation, animated progress and selectable light/dark/system appearance.
